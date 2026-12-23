@@ -71,6 +71,13 @@ the first run uses about half the limits, with a hand near the power.
   * **Body yaw is not a governed axis yet; the body is held at 0.** Measured on this governor: head yaw and body yaw, with different dynamics, pass through poses outside the
     head-minus-body limit on the way to a legal end pose (66.8 degrees seen against the documented 65), because a check on the target cannot see the path. Using the body
     needs time-synchronised axes first. Until then head yaw is limited to +-50 degrees, so a person further round than that is not followed.
+  * **Probe of the stock IK (SDK 1.16.0) and a simulator run (2026-12-23).** The analytical IK does not clamp pitch or roll at 40 degrees (joints keep changing at 45 and 50) and
+    returns NaN at 60 degrees pitch, so whatever sends joints to motors must reject non-finite output. Past 65 degrees relative yaw the Stewart joints stop changing and the body
+    starts turning. The sleep pose has the antennas at about +-175 degrees and the head pitched 23 degrees, so the bridge must run `wake_up` first (the governor refuses an
+    out-of-range start). `tools/sim_run.py` (loopback only) drove the governor against the Pollen MuJoCo simulator at 100 Hz with an adversarial target stream: `first_run` 20 s and
+    `padded` 30 s (two seeds) all passed: 0 guard events, 0 rejected, 0 late ticks, 0 HTTP errors, nothing present beyond its limit (padded worst: yaw 33.7 of 50, pitch 23.3 of 34,
+    roll 22.5 of 34, antennas 26.5 of 45; worst tilt 28.3 of 30), and the per-axis sign and unit check agreed. This is a simulator: it says nothing about the real motors or about
+    antenna limits.
   * The tilt cone check also looks only at targets; braking overshoot is absorbed by the padding (worst 32.4 degrees against a padded 30 and the documented 35) and a test holds
     it inside 35.
 * **S11. A latching noise stop, as an extra safeguard** (`src/reachy_governor/noise_stop.py`, `Governor.trip`). The operator, watching the robot, makes a loud noise and it
