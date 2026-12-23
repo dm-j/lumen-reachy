@@ -14,6 +14,7 @@ would be a false assurance.
 from __future__ import annotations
 
 import math
+import threading
 from dataclasses import dataclass
 from typing import Callable, Mapping, Optional
 
@@ -163,6 +164,9 @@ class Governor:
         self._last_target = float(now)
         self._held = True  # until a first valid target arrives the robot holds
         self.rejected = 0
+        self._trip_lock = threading.Lock()
+        self._trip_reason: Optional[str] = None
+        self._trip_applied = False
 
     # ---- reading state -------------------------------------------------------------------------------------------------------------
     @property
@@ -187,6 +191,9 @@ class Governor:
         non-finite number. A finite target outside the limits is not an error: it is clamped inside the limits."""
         if not targets:
             return False
+        if self.tripped:
+            self.rejected += 1
+            return False
         for name, value in targets.items():
             if name not in self._axes or not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
                 self.rejected += 1
@@ -208,6 +215,35 @@ class Governor:
         for a in self._axes.values():
             a.target = _clamp(a.pos, *a.inner())
         self._held = True
+
+    @property
+    def tripped(self) -> bool:
+        with self._trip_lock:
+            return self._trip_reason is not None
+
+    @property
+    def trip_reason(self) -> Optional[str]:
+        with self._trip_lock:
+            return self._trip_reason
+
+    def trip(self, reason: str) -> None:
+        """Latching stop. Safe to call from any thread (an audio thread, a watchdog). The next `step` turns it into a controlled stop (a deceleration under
+        the limits, not a wall and not a torque cut). Targets are refused until `reset_trip`. Calling it again keeps the first reason."""
+        with self._trip_lock:
+            if self._trip_reason is None:
+                self._trip_reason = str(reason) or "tripped"
+
+    def reset_trip(self) -> None:
+        """Clear the latch. Only allowed once every axis is at rest, and the robot stays held until a new target arrives: a reset never resumes anything."""
+        for a in self._axes.values():
+            if abs(a.vel) > 1e-3 * a.limits.vmax or abs(a.acc) > 1e-3 * a.limits.amax:
+                raise ValueError("cannot reset while an axis is still moving; let the stop finish")
+        with self._trip_lock:
+            self._trip_reason = None
+            self._trip_applied = False
+        self._held = True
+        for a in self._axes.values():
+            a.target = _clamp(a.pos, *a.inner())
 
     def tighten(self, name: str, new: AxisLimits) -> None:
         """Narrow an axis's limits. Widening is refused: nothing outside can loosen what the robot protects."""
@@ -238,6 +274,12 @@ class Governor:
                 n = 1
             else:
                 self._clock += n * self.dt
+        with self._trip_lock:
+            pending_trip = self._trip_reason is not None and not self._trip_applied
+            if pending_trip:
+                self._trip_applied = True
+        if pending_trip:
+            self.hold()
         if not self._held and (now - self._last_target) > self.stale_after_s:
             self.hold()
         for _ in range(max(n, 0) if n else 0):

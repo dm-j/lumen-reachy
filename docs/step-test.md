@@ -1,0 +1,55 @@
+# Step test: moving the robot toward its limits, slowly, with a human watching
+
+Status: **a plan, not a procedure anyone has run.** Nothing in this repo drives a real robot yet: the bridge that connects the governor to the daemon does not
+exist. This document says what the first real movement must look like, so the software is built to allow exactly that and nothing looser. It runs only on the
+operator's explicit go-ahead for that day, and Claude does not run it (the operator, at the robot, does).
+
+Design rules it serves: `docs/reachy.md` S1 to S11. Limits: `limits/reachy_mini_wireless.json` (proposed, not yet measured).
+
+## The principle (operator, 2026-12-23)
+The best collision detector is the operator watching the robot. A loud noise from the operator stops it. The automatic signals are recorded for later and are not
+what the test relies on, with one exception: a hardware error reported by the motors stops the test, because the operator cannot see that.
+
+## Before anything moves (all must be true)
+1. The daemon listens on loopback only on the Pi, and the one network door is our bridge (S1, S2). Checked from another machine on the tailnet: port 8000 refuses.
+2. Profile is **`first_run`** (positions x0.75, dynamics x0.5 of padded). `padded` is used only after `first_run` has passed, and nothing goes beyond `padded`.
+3. The operator's hand is within reach of the **power button**. The robot is on its desk with clear space, nobody else near it, cables clear.
+4. The robot is not speaking and nothing else is making sound (its own speaker would trip the stop). Nobody talks during the test.
+5. **Calibrate the noise stop** with the robot moving at the test speed in the quiet room: at least one second of audio (more is better). The calibration refuses a dead
+   microphone or a room too loud for a noise to stand out. Write down the threshold it chose.
+6. **Test the stop before relying on it** (next section). Only then approach a limit.
+
+## Test the stop first
+With the robot moving a small, safe amount at the test speed, the operator makes the loud noise. Record how long the motion takes to stop (from the log: trip time to
+velocity zero). Pass: it stops by controlled deceleration, within the governor's stopping margin, and it **stays stopped** (latched) until the operator resets it by hand.
+Repeat three times. If it ever fails to trip, stop the whole test and fix the detector (lower margin, move the microphone, re-calibrate).
+
+## The approach
+One axis at a time, in this order: head pitch, head roll, head yaw, then antennas. Combined moves are a later test.
+
+For each axis, for each step of **25, 50, 75 and 100 percent** of the profile's limit (positive side, then negative):
+1. The operator says "go" (a keypress, not a timer: no step starts by itself).
+2. The axis moves to that position at a speed far below the profile's cap (start at 5 degrees/s; for antennas 10).
+3. It holds for **at least five seconds** while the operator looks at it, with a hand near the power button.
+4. The operator either says "next" or makes the noise.
+
+The robot never goes to the next step on its own, and never past the profile's limit.
+
+## What is recorded at every step (for later, not for deciding)
+Commanded position and present position, their difference, the motor temperatures and any hardware error flags (read through the daemon), the microphone level against
+the calibrated baseline, the time of every command. The operator reads these afterwards. A growing difference between commanded and present position, a temperature
+rise, or a change in the motors' sound at one step is a reason to stop and investigate before the next test, even though the test did not abort.
+
+## What stops the test
+* The operator makes the loud noise. Latched; controlled deceleration; the operator resets by hand after looking.
+* A hardware error reported by the motors. Same stop.
+* The microphone goes silent, or audio stops arriving (the detector trips: a dead safeguard is a failure).
+* The operator presses the power button (the emergency stop; the head will fall, so this is for a real emergency).
+
+## Pass criteria
+Every axis reaches 100 percent of `first_run` in both directions, at every step the operator saw nothing wrong, the logged position error stays small and does not grow,
+temperatures stay flat, and the stop test passed three times. Then, and only then, the same approach with `padded`, ending the test there.
+
+## What this does not prove
+That the numbers are right for another unit, that combined motion is safe (body yaw is not driven at all yet), that the robot survives a collision, or that the noise
+stop works in a noisy room. It checks that this robot, in this room, reaches the proposed limits without touching anything and stops when asked.

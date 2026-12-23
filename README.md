@@ -17,8 +17,11 @@ Pure Python, no dependencies, no clock of its own, no hardware access. It is the
 * An optional combined-workspace check scales a target back toward the current pose (the head's axes are coupled; the real check needs the robot's kinematics and is not written yet).
 
 ```
-python -m pytest        # 70 tests, including adversarial fuzzing of every hard limit, on the real profiles too
+python -m pytest        # 83 tests, including adversarial fuzzing of every hard limit on the real profiles, the latching stop and the noise detector
 ```
+
+### The stop path
+`Governor.trip(reason)` (any thread) latches a controlled stop; `NoiseStop` (`noise_stop.py`) trips it on a loud noise and fails closed on a dead microphone. The plan for the first real movement is `docs/step-test.md`. Nothing here is connected to a robot.
 
 ### Limits (`limits/reachy_mini_wireless.json`)
 Proposed limits derived from Pollen's docs and code, with a source for every number (loaded by `reachy_governor.limits`). Profiles: `padded` and `first_run`. **Not measured on the operator's robot.** Body yaw is held at 0 and is not governed yet (see `docs/reachy.md`, S10). The antenna range and all accelerations and jerks are chosen, not documented.
