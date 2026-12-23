@@ -24,3 +24,6 @@ python -m pytest        # 41 tests, including adversarial fuzzing of every hard 
 * The limits are test values. Nothing has run against the daemon's simulator (`--sim`) or the robot.
 * The combined-workspace check is only exercised with a toy circle.
 * Mutation checks (breaking the governor on purpose) show the jerk limit, the stopping margin (via `tighten`), and the stale-input stop are caught by the tests. The velocity-cap shaping in the acceleration bound is not shown to be necessary by these tests: it is kept as defence in depth.
+
+## Branches
+`dev` is the merge target for now (operator, 2026-12-23): work lands there, not on `main`. `dev` is unprotected. `main` holds only the initial design commit until the operator says otherwise.
