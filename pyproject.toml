@@ -1,0 +1,9 @@
+[project]
+name = "reachy-governor"
+version = "0.0.1"
+description = "Motion governor for a Reachy Mini body for Lumen (design: docs/reachy.md). No dependencies."
+requires-python = ">=3.9"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
