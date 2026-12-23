@@ -17,8 +17,11 @@ Pure Python, no dependencies, no clock of its own, no hardware access. It is the
 * An optional combined-workspace check scales a target back toward the current pose (the head's axes are coupled; the real check needs the robot's kinematics and is not written yet).
 
 ```
-python -m pytest        # 83 tests, including adversarial fuzzing of every hard limit on the real profiles, the latching stop and the noise detector
+python -m pytest        # 106 tests, including adversarial fuzzing of every hard limit on the real profiles, the latching stop and the noise detector
 ```
+
+### Attention (`src/reachy_attention`)
+Deterministic controller for where the robot looks: the operator's weighted point list (centre fixed at index 0, a picked corner moves to the end, odds 57.7 / 23.9 / 18.4 percent), a primary anchor (a person, with hysteresis), Lumen's one-shot transient `look at` (turn, settle, capture, return), an idle object cycle, and a halt that overrides everything. It outputs a point in the camera frame; the servo and the governor are elsewhere. Seedable, with a caller-supplied clock.
 
 ### The stop path
 `Governor.trip(reason)` (any thread) latches a controlled stop; `NoiseStop` (`noise_stop.py`) trips it on a loud noise and fails closed on a dead microphone. The plan for the first real movement is `docs/step-test.md`. Nothing here is connected to a robot.
