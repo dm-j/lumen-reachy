@@ -69,7 +69,7 @@ robot -> host   {"t":"welcome","v":1,"robot":"<name>","caps":{...},"limits_sha25
 | `say` | `id`, `text` (up to 1000 chars), `voice` (a name from `caps.voices`, optional), `interrupt` (bool, default false) | Speak. Speech wobble is added by the robot below the governor. Refused (`speech_done` `refused`) while the speaker is muted. |
 | `look` | `id`, `track_id` (or `target`: `{"box":[...]}` in the last frame), `capture` (bool, default true) | Sets the **transient anchor** (reachy.md section 6). The robot turns, settles, captures, clears the anchor and returns to the primary. One at a time; at most 1 per `look_min_gap_s` (default 2). |
 | `expression` | `id`, `name` (from `caps.expressions`), | A named, robot-defined gesture. The robot decides how; limits still apply. |
-| `attend` | `mode` (`auto`/`hold`), | `hold` stops attention moves and keeps the head where it is (still governed). `auto` is the default. |
+| `attend` | `id`, `mode` (`auto`/`hold`) | `hold` stops attention moves and keeps the head where it is (still governed). `auto` is the default. |
 | `get_frame` | `id`, `kind` (`scene`/`crop`), `track_id` (for `crop`), `max_px` (clamped to 1024) | Capture on request. Counts towards the frame ring buffer (section 6). |
 | `watch` | `id`, `signals` (list of signal names to send) | Subscribes. Default is none except `loud_noise`. |
 | `stop` | `id` | Controlled stop: the governor decelerates to a hold and **latches** (S6, S11). |
