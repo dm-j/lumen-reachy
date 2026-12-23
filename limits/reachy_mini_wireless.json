@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "status": "PROPOSED. Derived from Pollen's documentation and code (commits below). NOT measured on the operator's robot. Confirm before the first run.",
+  "units": "degrees, degrees/s, degrees/s^2, degrees/s^3. The loader converts to radians.",
+  "evidence_commits": {
+    "reachy_mini": "67514b7b4e622db14cc9710f002a27bc70901f6d",
+    "reachy_mini_conversation_app": "2679150eefca398121e6d8685977dd139aee73b0"
+  },
+  "evidence": {
+    "D1 documented position limits": "reachy_mini docs/source/SDK/core-concept.md:39-42 and AGENTS.md:228-232: head pitch/roll +-40, head yaw +-180, body yaw +-160, head-minus-body yaw at most 65. docs/source/troubleshooting.md:521-524 says body yaw +-180 (the pages disagree; the smaller figure is used). With the body held at 0 the head-minus-body limit becomes the head yaw limit.",
+    "E1 enforced in the stock (analytical) kinematics": "src/reachy_mini/kinematics/analytical_kinematics.py:85-90: max_relative_yaw 65 deg, max_body_yaw 160 deg. The solver is a compiled library; pitch and roll clamping could not be read.",
+    "E2 enforced in the optional Placo kinematics (not on stock Wireless)": "src/reachy_mini/kinematics/placo_kinematics.py:95-123 and 225-226: relative yaw 55 deg, absolute yaw 179 deg, head cone 35 deg, body yaw +-2.8 rad.",
+    "E3 motor-level position limits written into each motor": "src/reachy_mini/assets/config/hardware_config.yaml and tools/setup_motor.py:233-252. Stewart motors 11-16 have limits in encoder ticks (4096 per turn), spans of 1456 to 1706 ticks (128 to 150 degrees). Body yaw (10) and antennas (17, 18) have the full 0-4095 range, so NOTHING at motor level limits the antennas.",
+    "U1 speeds Pollen's own app commands": "conversation app tools/move_head.py:32-38 (40 deg yaw, 30 deg pitch over 1.0 s minimum-jerk: peak about 75 deg/s, 231 deg/s^2, 2400 deg/s^3); tools/sweep_look.py:37-39 (162 deg body yaw over 3.0 s: peak about 101 deg/s, 104 deg/s^2, 360 deg/s^3); moves.py:94-95 (antenna sway 15 deg at 0.5 Hz: peak about 47 deg/s, 148 deg/s^2).",
+    "U2 daemon tracker step cap": "reachy_mini src/reachy_mini/daemon/backend/abstract.py:237-241: 1.8 deg per tick at 50 Hz, about 90 deg/s.",
+    "U3 quiet speeds": "conversation app moves.py:55-61: the robot returns to rest at 8 deg/s head, 45 deg/s antennas, 10 deg/s body so the motors stay quiet near the microphones.",
+    "N1 no vendor limits found for": "head translation (x, y, z), antenna range, acceleration, jerk, motor current. Translation is not used at all in this design (held at neutral). Antenna range and the dynamics below are chosen, not documented."
+  },
+  "padding_rule": "Positions are at most 90 percent of the tightest documented figure. Dynamics are at or below what Pollen's own app commands, and short-range axes are slower still so the governor's stopping margin leaves most of the range usable. first_run is positions x0.75 and dynamics x0.5 of padded.",
+  "dt": 0.01,
+  "stale_after_s": 0.25,
+  "profiles": {
+    "padded": {
+      "axes": {
+        "head_yaw": {
+          "lo": -50,
+          "hi": 50,
+          "vmax": 45,
+          "amax": 180,
+          "jmax": 1800,
+          "source": "Body is held at 0, so relative yaw = head yaw: documented head-minus-body 65 (analytical, E1), Placo 55 (E2): padded to 50 (see 'deferred'). Dynamics below U1 move_head peaks; slowed to 45 deg/s so the stopping margin (14 deg) leaves 73 percent of the range."
+        },
+        "head_pitch": {
+          "lo": -34,
+          "hi": 34,
+          "vmax": 30,
+          "amax": 180,
+          "jmax": 1800,
+          "source": "D1 +-40, E2 cone 35: padded to 34. Slow (30 deg/s) so the stopping margin is 7 deg; U1 allows more."
+        },
+        "head_roll": {
+          "lo": -34,
+          "hi": 34,
+          "vmax": 30,
+          "amax": 120,
+          "jmax": 1200,
+          "source": "D1 +-40, E2 cone 35: padded to 34. Lower acceleration than pitch: chosen, not sourced."
+        },
+        "antenna_left": {
+          "lo": -45,
+          "hi": 45,
+          "vmax": 60,
+          "amax": 250,
+          "jmax": 2500,
+          "source": "N1 NO VENDOR LIMIT FOUND (E3: unrestricted). Range chosen from observed use (U1: +-15 around a 10 degree rest) with headroom. Dynamics chosen, near U1/U3. Confirm on the robot."
+        },
+        "antenna_right": {
+          "lo": -45,
+          "hi": 45,
+          "vmax": 60,
+          "amax": 250,
+          "jmax": 2500,
+          "source": "As antenna_left."
+        }
+      },
+      "workspace": {
+        "max_tilt": 30
+      }
+    },
+    "first_run": {
+      "axes": {
+        "head_yaw": {
+          "lo": -37.5,
+          "hi": 37.5,
+          "vmax": 22.5,
+          "amax": 90,
+          "jmax": 900,
+          "source": "padded positions x0.75, dynamics x0.5"
+        },
+        "head_pitch": {
+          "lo": -25.5,
+          "hi": 25.5,
+          "vmax": 15,
+          "amax": 90,
+          "jmax": 900,
+          "source": "padded positions x0.75, dynamics x0.5"
+        },
+        "head_roll": {
+          "lo": -25.5,
+          "hi": 25.5,
+          "vmax": 15,
+          "amax": 60,
+          "jmax": 600,
+          "source": "padded positions x0.75, dynamics x0.5"
+        },
+        "antenna_left": {
+          "lo": -33.75,
+          "hi": 33.75,
+          "vmax": 30,
+          "amax": 125,
+          "jmax": 1250,
+          "source": "padded positions x0.75, dynamics x0.5"
+        },
+        "antenna_right": {
+          "lo": -33.75,
+          "hi": 33.75,
+          "vmax": 30,
+          "amax": 125,
+          "jmax": 1250,
+          "source": "padded positions x0.75, dynamics x0.5"
+        }
+      },
+      "workspace": {
+        "max_tilt": 22.5
+      }
+    }
+  },
+  "deferred": {
+    "body_yaw": "NOT a governed axis yet: the body is held at 0 by the bridge. Reason (measured on this governor, 2026-12-23): head yaw and body yaw with different dynamics transit through poses outside the head-minus-body limit on the way to a legal end pose (66.8 degrees seen against the documented 65 and a padded 50), because the workspace check looks only at targets. Needs time-synchronised axes first. Figures for later: documented body yaw +-160 (analytical kinematics max_body_yaw 160, Placo +-2.8 rad), pages disagree (+-180); Pollen's sweep_look peaks at about 101 deg/s, 104 deg/s^2, 360 deg/s^3 for 162 degrees in 3 s.",
+    "head_translation": "x, y, z are held at neutral. No vendor limits were found."
+  }
+}

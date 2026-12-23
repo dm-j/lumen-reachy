@@ -58,6 +58,21 @@ the first run uses about half the limits, with a hand near the power.
 * **S8. Limits can only be tightened from outside.** The limits file is root-owned on the Pi and declared here; `verify` asserts its hash, that the daemon is
   loopback-only and that the governor runs.
 * **S9. Thermal.** Duty-cycle limit and temperature read-out if the API exposes one.
+* **S10. Limits come from a data file with a source for every number** (`limits/reachy_mini_wireless.json` in the `lumen-reachy` repo; derived 2026-12-23, **proposed, not
+  measured on the operator's robot**). Profiles: `padded` (positions at most 90 percent of the tightest documented figure) and `first_run` (positions x0.75, dynamics x0.5 of
+  padded). Tests fail if the file is ever loosened past the vendor figures. What the reading of Pollen's code and docs found:
+  * **Documented:** head pitch and roll +-40, head yaw +-180, body yaw +-160 (one page says +-180), head-minus-body yaw at most 65 (stock kinematics; the optional Placo engine uses
+    55, a 35 degree head cone, and 179 absolute yaw). The stock engine's pitch and roll clamping is in a compiled library and could not be read.
+  * **Enforced inside each motor:** the six Stewart-platform motors have position limits written into their own memory (spans 128 to 150 degrees). **The antennas and the body
+    motor have none** (full 0-4095 range), so antenna limits are ours alone. No vendor figure for antenna range, acceleration, jerk or motor current was found; those numbers are
+    chosen, near what Pollen's own app commands (move_head: about 75 deg/s and 2400 deg/s^3 peak; the daemon's tracker caps at about 90 deg/s), and marked as chosen in the file.
+  * **The stopping margin is a real cost.** A fast axis with a short range loses most of it (pitch at +-34 and 60 deg/s left +-13 usable). Short-range axes are therefore slow
+    (30 deg/s); with the file's numbers 60 to 89 percent of each range is usable.
+  * **Body yaw is not a governed axis yet; the body is held at 0.** Measured on this governor: head yaw and body yaw, with different dynamics, pass through poses outside the
+    head-minus-body limit on the way to a legal end pose (66.8 degrees seen against the documented 65), because a check on the target cannot see the path. Using the body
+    needs time-synchronised axes first. Until then head yaw is limited to +-50 degrees, so a person further round than that is not followed.
+  * The tilt cone check also looks only at targets; braking overshoot is absorbed by the padding (worst 32.4 degrees against a padded 30 and the documented 35) and a test holds
+    it inside 35.
 * **Proof:** fuzz the governor against the daemon's simulator (`--sim`) with adversarial streams including maximum-rate reversals, and assert no output ever
   exceeds position, velocity, acceleration or jerk limits. First hardware run at about half limits; widen only after the commanded-versus-actual logs are clean.
 

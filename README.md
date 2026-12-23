@@ -17,11 +17,14 @@ Pure Python, no dependencies, no clock of its own, no hardware access. It is the
 * An optional combined-workspace check scales a target back toward the current pose (the head's axes are coupled; the real check needs the robot's kinematics and is not written yet).
 
 ```
-python -m pytest        # 41 tests, including adversarial fuzzing of every hard limit
+python -m pytest        # 70 tests, including adversarial fuzzing of every hard limit, on the real profiles too
 ```
 
+### Limits (`limits/reachy_mini_wireless.json`)
+Proposed limits derived from Pollen's docs and code, with a source for every number (loaded by `reachy_governor.limits`). Profiles: `padded` and `first_run`. **Not measured on the operator's robot.** Body yaw is held at 0 and is not governed yet (see `docs/reachy.md`, S10). The antenna range and all accelerations and jerks are chosen, not documented.
+
 ### What is NOT proven yet
-* The limits are test values. Nothing has run against the daemon's simulator (`--sim`) or the robot.
+* The test limits are synthetic; the real file is proposed, not measured. Nothing has run against the daemon's simulator (`--sim`) or the robot.
 * The combined-workspace check is only exercised with a toy circle.
 * Mutation checks (breaking the governor on purpose) show the jerk limit, the stopping margin (via `tighten`), and the stale-input stop are caught by the tests. The velocity-cap shaping in the acceleration bound is not shown to be necessary by these tests: it is kept as defence in depth.
 
