@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "status": "PROPOSED. Derived from Pollen's documentation and code (commits below). NOT measured on the operator's robot. Confirm before the first run.",
+  "status": "ACCEPTED PROVISIONALLY by the operator 2026-12-23, to be settled by the step test. Derived from Pollen's documentation and code (commits below). NOT measured on the operator's robot. Confirm before the first run.",
   "units": "degrees, degrees/s, degrees/s^2, degrees/s^3. The loader converts to radians.",
   "evidence_commits": {
     "reachy_mini": "67514b7b4e622db14cc9710f002a27bc70901f6d",

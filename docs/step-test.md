@@ -20,6 +20,10 @@ what the test relies on, with one exception: a hardware error reported by the mo
 6. **Test the stop before relying on it** (next section). Only then approach a limit.
 
 ## Test the stop first
+**The test starts with the noise (operator, 2026-12-23).** The robot is armed but **does not move until the loud noise has been heard and the detector has reported it**
+(it shows a "heard it" state and stays still). So a detector that does not work means the test never begins. Each repetition below starts the same way: noise, then the
+small move, then noise again to stop it. (To build: `NoiseStop` gains an arming gate the runner waits on; a test that moves without the gate must fail.)
+
 With the robot moving a small, safe amount at the test speed, the operator makes the loud noise. Record how long the motion takes to stop (from the log: trip time to
 velocity zero). Pass: it stops by controlled deceleration, within the governor's stopping margin, and it **stays stopped** (latched) until the operator resets it by hand.
 Repeat three times. If it ever fails to trip, stop the whole test and fix the detector (lower margin, move the microphone, re-calibrate).
