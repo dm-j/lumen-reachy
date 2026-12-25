@@ -2,7 +2,7 @@
 
 * Out of view, nothing counts against a thing; belief only fades with age, at a rate set by what it is.
 * In view and detected, it is refreshed and moved to where it is seen now.
-* In view and not detected, in several sharp frames, belief drops. A blurred frame or a thing at the picture's edge proves nothing.
+* In view and not detected, in several sharp frames, belief plummets (to a fifth each time). A blurred frame or a thing at the picture's edge proves nothing.
 
 It cannot tell "gone" from "hidden behind someone" (no depth), and does not yet notice that the robot itself was moved.
 """
@@ -56,7 +56,7 @@ class WorldConfig:
     match_gate_deg: float = 7.0  # covers the camera's offset from the head's centre and a box that jumps
     edge_margin: float = 0.08  # of the picture: nothing this close to its edge is held to be missing
     misses_before_doubt: int = 3
-    doubt_factor: float = 0.5
+    doubt_factor: float = 0.2  # plummets (operator): plainly visible and not there is strong evidence; seeing it again restores it
     forget_below: float = 0.05
 
 

@@ -67,8 +67,9 @@ def test_looking_and_not_finding_it_lowers_belief_but_blur_and_edges_do_not():
     assert w.entries[chair].belief == before
     for t in range(3):
         w.see([], AHEAD, 2 + 0.1 * t)
-    assert w.entries[chair].belief == pytest.approx(before / 2)
-    for t in range(20):
+    assert w.entries[chair].belief == pytest.approx(before / 5)
+    assert "very unsure" in w.describe(w.entries[chair], 2.3)
+    for t in range(3):
         w.see([], AHEAD, 3 + 0.1 * t)
     assert chair not in w.entries
 

@@ -226,6 +226,9 @@ class Governor:
         """The targets an axis can actually be given: its limits less the room it needs to stop."""
         return self._axes[name].inner()
 
+    def speed_limit(self, name: str) -> float:
+        return self._axes[name].limits.vmax
+
     # ---- commands ------------------------------------------------------------------------------------------------------------------
     def set_targets(self, targets: Mapping[str, float], now: float) -> bool:
         """Offer new targets for some or all axes. The whole update is refused (returns False, nothing changes) for an unknown axis or a
