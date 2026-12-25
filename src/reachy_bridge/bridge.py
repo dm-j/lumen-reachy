@@ -17,8 +17,9 @@ MAX_ID = 32
 MAX_SAY = 1000
 MAX_FRAME_PX = 1024
 
-MOTION = {"look", "expression", "attend"}
-NEEDS_ID = {"attend", "say", "look", "expression", "get_frame", "watch", "stop", "reset", "get_status", "set_mute"}
+MOTION = {"look", "expression", "attend", "find", "point"}
+MAX_WHAT = 64
+NEEDS_ID = {"attend", "say", "look", "find", "point", "expression", "get_frame", "watch", "stop", "reset", "get_status", "set_mute"}
 KNOWN = NEEDS_ID | {"hello", "ping", "pong"}
 
 
@@ -27,6 +28,9 @@ class Body(Protocol):
     why: str
 
     def look(self, track_id: int, capture: bool) -> int | str: ...      # an id, or 'halted'/'busy'/'rate_limited'/'unknown_track'
+    def find(self, id_: str, what: str, find_all: bool) -> None: ...          # 'find_done' follows from poll()
+    def point(self, id_: str, what: str | None, az: float | None, el: float | None) -> None: ...   # 'point_done' follows from poll()
+    def poll(self) -> list[dict]: ...             # results of finds and points that have finished
     def expression(self, name: str) -> bool: ...
     def attend(self, mode: str) -> None: ...
     def say(self, text: str, voice: str | None, interrupt: bool) -> bool: ...
@@ -108,8 +112,9 @@ class Bridge:
         """Silence handling. Hold after hb_timeout_s, latch after silence_stop_s; each reported once."""
         if not self.greeted:
             return []
+        done = self.body.poll()
         quiet = now - self._last_host
-        out: list[dict] = []
+        out: list[dict] = list(done)
         if quiet > self.cfg.hb_timeout_s and not self.held and not self.latched:
             self.held = True
             self.body.hold()
@@ -214,6 +219,22 @@ class Bridge:
             if isinstance(r, str):
                 return [{"t": "look_done", "id": id_, "result": r, "frame": None}]
             return []                              # accepted; look_done follows from the body when the head has settled
+        if t == "find":
+            what = m.get("what")
+            if not isinstance(what, str) or not what.strip() or len(what) > MAX_WHAT:
+                return [_err("bad_request", id_, "what is 1-64 characters")]
+            b.find(id_, what.strip(), m.get("all") is True)
+            return []
+        if t == "point":
+            what, az, el = m.get("what"), m.get("az"), m.get("el", 0)
+            number = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+            if isinstance(what, str) and 0 < len(what.strip()) <= MAX_WHAT and az is None:
+                b.point(id_, what.strip(), None, None)
+            elif what is None and number(az) and number(el) and abs(az) <= 180 and abs(el) <= 90:
+                b.point(id_, None, float(az), float(el))
+            else:
+                return [_err("bad_request", id_, "give what (1-64 characters), or az (-180..180) and el (-90..90) in degrees")]
+            return []
         if t == "expression":
             name = m.get("name")
             if not isinstance(name, str) or name not in b.caps().get("expressions", []):

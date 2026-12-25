@@ -15,6 +15,9 @@ class FakeBody:
 
     def look(self, track_id, capture): self._c("look", track_id, capture); return self.look_result
     def expression(self, name): self._c("expression", name); return True
+    def find(self, id_, what, find_all): self._c("find", what, find_all)
+    def point(self, id_, what, az, el): self._c("point", what, az, el)
+    def poll(self): return []
     def attend(self, mode): self._c("attend", mode)
     def say(self, text, voice, interrupt): self._c("say", text); return True
     def get_frame(self, kind, track_id, max_px): self._c("get_frame", kind, track_id, max_px); return True

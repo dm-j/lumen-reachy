@@ -1,0 +1,134 @@
+"""The Body behind the bridge: governor, search, look-here and world memory, driven by one `step(now)` at the control rate.
+
+What sees is a function `see(head, now) -> sightings or None` (the simulator's, or later the robot's detector). No sockets, no motors: `step`
+returns the pose to command. No noise stop yet: that is the robot's audio thread calling `governor.trip`.
+"""
+from __future__ import annotations
+
+import math
+from typing import Callable, Optional, Sequence
+
+from reachy_governor.aim import LookHere
+from reachy_governor.clearance import Clearance
+from reachy_governor.governor import Governor
+from reachy_governor.search import Search
+from reachy_world.geometry import Camera, head_rotation
+from reachy_world.memory import Sighting, World
+
+See = Callable[[object, float], Optional[Sequence[Sighting]]]
+
+
+class RobotBody:
+    def __init__(self, governor: Governor, table: Clearance, camera: Camera, see: See, say: Callable[[str], None], fps: float = 8.0) -> None:
+        self.governor, self.table, self.camera, self.see, self._say = governor, table, camera, see, say
+        self.world = World(camera)
+        self.ready, self.why = True, ""
+        self.now = 0.0
+        self.every = 1.0 / fps
+        self._next_frame = 0.0
+        self._done: list[dict] = []
+        self._task: Optional[tuple[str, str, str, object]] = None  # (kind, id, what, Search or LookHere)
+
+    def head(self):
+        p = self.governor.positions
+        return head_rotation(*(math.degrees(x) for x in (p["body_yaw"] + p["head_yaw"], p["head_pitch"], p["head_roll"])))
+
+    # -- the loop ---------------------------------------------------------------------------------------------------------------------------
+    def step(self, now: float) -> dict[str, float]:
+        self.now = now
+        head = self.head()
+        if now >= self._next_frame:
+            self._next_frame = now + self.every
+            sightings = self.see(head, now)
+            if sightings is not None:
+                if self._task and self._task[0] == "find":
+                    self._task[3].observe(sightings, head, now)
+                else:
+                    self.world.see(sightings, head, now)
+        if self._task:
+            kind, id_, what, run = self._task
+            status = run.update(now)
+            if status not in ("searching", "moving"):
+                if kind == "find":
+                    report = run.report
+                    self._done.append({"t": "find_done", "id": id_, "what": what, "result": report.status, "matches": [
+                        {"text": m.description, "az": round(m.az), "el": round(m.el), "seen_now": m.seen_now} for m in report.matches]})
+                else:
+                    self._done.append({"t": "point_done", "id": id_, "result": status, "text": what})
+                self._task = None
+        return self.governor.step(now)
+
+    def poll(self) -> list[dict]:
+        done, self._done = self._done, []
+        return done
+
+    def _end(self, result: str) -> None:
+        """Drop what is running and say so. It must be dropped: a running task sets targets again and would move after a stop or hold."""
+        if not self._task:
+            return
+        kind, id_, what, _ = self._task
+        self._done.append({"t": "find_done", "id": id_, "what": what, "result": result, "matches": []} if kind == "find"
+                          else {"t": "point_done", "id": id_, "result": result, "text": what})
+        self._task = None
+
+    # -- intents ----------------------------------------------------------------------------------------------------------------------------
+    def find(self, id_: str, what: str, find_all: bool) -> None:
+        self._end("superseded")
+        self._task = ("find", id_, what, Search(self.governor, self.table, self.camera, self.world, what, self.now, find_all))
+
+    def point(self, id_: str, what: Optional[str], az: Optional[float], el: Optional[float]) -> None:
+        self._end("superseded")
+        text = what or f"{az:.0f} across, {el:.0f} up"
+        if what is not None:
+            known = self.world.find(what, self.now)
+            if not known:
+                self._done.append({"t": "point_done", "id": id_, "result": "unknown", "text": f"nothing called {what} is remembered"})
+                return
+            az, el, text = known[0].az, known[0].el, self.world.describe(known[0], self.now)
+        self._task = ("point", id_, text, LookHere(self.governor, self.table, self.camera, az, el))
+
+    def halt(self) -> None:
+        self.governor.trip("host_stop")
+        self._end("stopped")
+
+    def hold(self) -> None:
+        self.governor.hold()
+        self._end("stopped")
+
+    def release_hold(self) -> None:
+        pass  # the governor resumes with the next target
+
+    def reset(self) -> bool:
+        try:
+            self.governor.reset_trip()
+        except ValueError:
+            return False
+        return True
+
+    def say(self, text: str, voice: Optional[str], interrupt: bool) -> bool:
+        self._say(text)
+        return True
+
+    def look(self, track_id: int, capture: bool) -> str:
+        return "unknown_track"  # tracks come with the real detector
+
+    def expression(self, name: str) -> bool:
+        return False
+
+    def attend(self, mode: str) -> None:
+        pass  # attention is not wired in yet
+
+    def get_frame(self, kind: str, track_id: Optional[int], max_px: int) -> bool:
+        return False  # no pictures until there is a camera
+
+    def set_mute(self, mic: Optional[bool], speaker: Optional[bool]) -> None:
+        pass
+
+    def status(self) -> dict:
+        g = self.governor
+        busy = self._task[0] if self._task else None
+        return {"mode": "tripped" if g.tripped else (busy or "idle"), "guard_events": g.guard_events, "rejected": g.rejected,
+                "noise_stop": "absent", "remembered": len(self.world.entries)}
+
+    def caps(self) -> dict:
+        return {"voices": [], "expressions": [], "audio": [], "signals": [], "max_frame_px": 0, "intents": ["say", "find", "point", "stop"]}

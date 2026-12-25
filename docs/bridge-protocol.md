@@ -53,6 +53,8 @@ robot -> host   {"t":"welcome","v":1,"robot":"<name>","caps":{...},"limits_sha25
 | `state` | `seq`, `mode` (`idle`/`tracking`/`looking`/`speaking`/`held`/`tripped`), `gaze` (`{az,el}` degrees, head frame), `tracks` (list of `{track_id, kind, conf, identity?, box:[x0,y0,x1,y1]}` normalised 0-1), `doa` (degrees or null), `speech` (bool), `temp_c` | Sent at most 5 per second and on every change of `mode`. Numbers and ids only; no image. |
 | `signal` | `name` (`person_seen`, `person_left`, `identity_seen`, `object_seen`, `loud_noise`, ...), `track_id`, `conf` | Cheap detector events the host's trigger engine uses as predicates. |
 | `look_done` | `id`, `result` (`ok`/`halted`/`busy`/`rate_limited`/`unknown_track`/`timeout`), `frame` (a `frame_id` or null) | Answer to `look`. The frame itself is sent separately (section 6). |
+| `find_done` | `id`, `what`, `result` (`found`/`swept`/`not_found`/`stopped`/`blind`/`superseded`), `matches` (list of `{text, az, el, seen_now}`) | Answer to `find`, when the search ends (up to about 40 s). |
+| `point_done` | `id`, `result` (`centred`/`in_view`/`out_of_reach`/`unknown`/`stopped`/`superseded`), `text` | Answer to `point`. |
 | `speech_done` | `id`, `result` (`done`/`interrupted`/`refused`) | Answer to `say`. |
 | `stopped` | `reason` (`host_stop`, `noise`, `silence`, `mic_dead`, `hardware_error`, `power`), `latched` (bool) | The robot stopped. Always sent, never rate limited. See section 8. |
 | `status` | answer to `get_status` (section 7) | |
@@ -68,6 +70,8 @@ robot -> host   {"t":"welcome","v":1,"robot":"<name>","caps":{...},"limits_sha25
 |---|---|---|
 | `say` | `id`, `text` (up to 1000 chars), `voice` (a name from `caps.voices`, optional), `interrupt` (bool, default false) | Speak. Speech wobble is added by the robot below the governor. Refused (`speech_done` `refused`) while the speaker is muted. |
 | `look` | `id`, `track_id` (or `target`: `{"box":[...]}` in the last frame), `capture` (bool, default true) | Sets the **transient anchor** (reachy.md section 6). The robot turns, settles, captures, clears the anchor and returns to the primary. One at a time; at most 1 per `look_min_gap_s` (default 2). |
+| `find` | `id`, `what` (a kind of thing or a person's name, up to 64 chars), `all` (bool) | Search: the present view, where it was last seen, then two sweeps (`reachy_governor.search`). Stops at the first sighting unless `all`. A newer `find` or `point` supersedes it. |
+| `point` | `id`, and either `what` (remembered) or `az`, `el` (degrees from the base, left and up positive) | Turn to it. No capture. |
 | `expression` | `id`, `name` (from `caps.expressions`), | A named, robot-defined gesture. The robot decides how; limits still apply. |
 | `attend` | `id`, `mode` (`auto`/`hold`) | `hold` stops attention moves and keeps the head where it is (still governed). `auto` is the default. |
 | `get_frame` | `id`, `kind` (`scene`/`crop`), `track_id` (for `crop`), `max_px` (clamped to 1024) | Capture on request. Counts towards the frame ring buffer (section 6). |
@@ -79,7 +83,7 @@ robot -> host   {"t":"welcome","v":1,"robot":"<name>","caps":{...},"limits_sha25
 | `ping` | `n` | |
 
 Deliberately absent: any pose, joint, speed, torque, limit, profile or file message; any message that runs code; any message that reads the daemon's raw API.
-`look` and `expression` are the only motion intents, and attention is the robot's own business.
+`look`, `find`, `point` and `expression` are the only motion intents, and attention is the robot's own business.
 
 ## 6. Binary frames: audio and images
 

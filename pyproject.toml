@@ -4,6 +4,9 @@ version = "0.0.1"
 description = "Motion governor for a Reachy Mini body for Lumen (design: docs/reachy.md). No dependencies."
 requires-python = ">=3.9"
 
+[project.optional-dependencies]
+sim = ["websockets==17.4"]  # the pretend robot (python -m reachy_bridge.sim); the governor itself needs nothing
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
