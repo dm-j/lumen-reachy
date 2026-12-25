@@ -29,4 +29,5 @@ def robot():
 def ears_for(mini, on_trip) -> Ears:
     microphone = Buffered(mini.media.get_audio_sample)
     _readers.append(microphone)
-    return Ears(microphone.take, NoiseStop(on_trip), mini.media.get_input_audio_samplerate())
+    # A quiet room reads about -90 dBFS through the array's noise suppression; a dead microphone reads about -180.
+    return Ears(microphone.take, NoiseStop(on_trip, min_noise_floor_dbfs=-120.0), mini.media.get_input_audio_samplerate())

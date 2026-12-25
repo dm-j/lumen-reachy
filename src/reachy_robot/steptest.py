@@ -18,13 +18,14 @@ from typing import Callable
 from reachy_governor.governor import Governor
 from reachy_governor.limits import load_profile
 
-from .link import MotorLink, _matrix, check_start, daemon_status, motor_problem, read_present
+from .link import MotorLink, check_start, daemon_status, motor_problem, read_present
 from .session import ears_for, robot
 
 ROOT = Path(__file__).resolve().parents[2]
 AXES = ("body", "head_pitch", "head_roll", "head_yaw", "antenna_left", "antenna_right")
 FRACTIONS = (0.25, 0.5, 0.75, 1.0)
-BODY_FIRST_DEG = (5.0, 10.0, 20.0)  # before the fractions of the limit: small first
+BODY_STEPS_DEG = (5.0, 10.0, 20.0, 40.0)  # from where the body starts, which need not be zero
+BEHIND_DEG, BEHIND_S = 8.0, 1.0  # the robot this far behind what it was told, this long: it is not following
 HOLD_S = 5.0
 SETTLE_S = 0.7  # after a keypress: what is heard until then is thrown away
 
@@ -33,12 +34,18 @@ def speed_deg(axis: str) -> float:
     return 10.0 if axis.startswith("antenna") else 5.0
 
 
-def steps_for(axis: str, lo: float, hi: float) -> list[float]:
-    """Targets in degrees, small first, positive side then negative, each side starting and ending at zero."""
+def steps_for(axis: str, lo: float, hi: float, start: float = 0.0) -> list[float]:
+    """Targets in degrees, small first, positive side then negative, each side ending where it began.
+
+    The body's steps are measured from where it starts; the other axes start from the neutral posture, so theirs are fractions of the limit.
+    """
     out: list[float] = []
     for end in (hi, lo):
-        side = [math.copysign(d, end) for d in BODY_FIRST_DEG if d < abs(end) * FRACTIONS[0]] if axis == "body" else []
-        out += side + [end * f for f in FRACTIONS] + [0.0]
+        if axis == "body":
+            sign = 1.0 if end >= start else -1.0
+            out += [start + sign * d for d in BODY_STEPS_DEG if d <= abs(end - start)] + [start]
+        else:
+            out += [end * f for f in FRACTIONS] + [0.0]
     return out
 
 
@@ -50,9 +57,11 @@ class Runner:
     """The sequence, free of hardware: `tick()` pumps the ears and sends one command; `ask` waits for the operator."""
 
     def __init__(self, governor: Governor, axis: str, ears, send: Callable[[dict], None], clock: Callable[[], float],
-                 sleep: Callable[[float], None], ask: Callable[[str], str], tell: Callable[[str], None], record=lambda row: None) -> None:
+                 sleep: Callable[[float], None], ask: Callable[[str], str], tell: Callable[[str], None], record=lambda row: None,
+                 present: Callable[[], float] | None = None) -> None:
         self.governor, self.axis, self.ears, self.send = governor, axis, ears, send
         self.clock, self.sleep, self.ask, self.tell, self.record = clock, sleep, ask, tell, record
+        self.present, self._behind_since = present, None
         self.name = "body_yaw" if axis == "body" else axis
         self.armed = False
         self.set_point = math.degrees(governor.positions[self.name])
@@ -66,7 +75,15 @@ class Runner:
             self.governor.set_targets({self.name: math.radians(self.set_point)}, now)
         positions = self.governor.step(now)
         self.send(positions)
-        self.record((now, goal, self.set_point, math.degrees(positions[self.name]), self.ears.level_dbfs, self.governor.trip_reason))
+        governed = math.degrees(positions[self.name])
+        actual = self.present() if self.present else None
+        if actual is None or abs(actual - governed) <= BEHIND_DEG:
+            self._behind_since = None
+        else:
+            self._behind_since = now if self._behind_since is None else self._behind_since
+            if now - self._behind_since >= BEHIND_S:
+                self.governor.trip(f"the robot is not following: told {governed:.0f} deg, it reports {actual:.0f}")
+        self.record((now, goal, self.set_point, governed, self.ears.level_dbfs, self.governor.trip_reason, actual))
         self.sleep(self.governor.dt)
 
     def _ask(self, question: str) -> str:
@@ -139,19 +156,16 @@ class Runner:
                 return
 
 
-def body_sender(mini, start: float, matrix=_matrix) -> Callable[[dict], None]:
-    """Turn the body. The head's target turns with it: its motors are off, but the daemon's solver limits how far the two may differ."""
-    pose = [[float(v) for v in row] for row in mini.get_current_head_pose()]
-    sent = [start]
+def body_sender(mini, joints) -> Callable[[dict], None]:
+    """Turn the body by its joint angle, holding the head's six motors at `joints[1:]`. No solver is involved, so nothing else moves."""
+    hold = [float(v) for v in joints]
+    sent = [hold[0]]
 
     def send(positions: dict) -> None:
         body = float(positions["body_yaw"])
-        if abs(body - sent[0]) <= 1e-4:
-            return
-        c, s = math.cos(body - start), math.sin(body - start)
-        turned = [[c * a - s * b for a, b in zip(pose[0], pose[1])], [s * a + c * b for a, b in zip(pose[0], pose[1])], pose[2], pose[3]]
-        mini.set_target(head=matrix(turned), body_yaw=body)
-        sent[0] = body
+        if abs(body - sent[0]) > 1e-4:
+            mini._set_joint_positions(head_joint_positions=[body, *hold[1:]])
+            sent[0] = body
 
     return send
 
@@ -185,43 +199,61 @@ def main() -> int:
         else:
             check_start(present, profile)
             limits, initial, workspace = profile.limits, present.positions, profile.workspace_ok
-        governor = Governor(limits, profile.dt, profile.stale_after_s, initial, time.monotonic(), workspace)
-        ears = ears_for(mini, governor.trip)
-        print(f"calibrating: stay quiet ... threshold {ears.calibrate():.1f} dBFS")
-        governor.step(time.monotonic())
         if body_only:
-            send = body_sender(mini, initial["body_yaw"])
-
-            print("The body motor will be switched on. It holds where it is until you have armed the stop.")
+            print("ALL motors will be switched on, each holding exactly where it is now. Only the body will be told to move.")
             if input("Hand by the power button, space clear around the robot? type yes: ").strip().lower() != "yes":
                 return 1
-            mini.enable_motors(ids=["body_rotation"])
-        else:
-            send = MotorLink(mini, present).send
-        lo, hi = (math.degrees(v) for v in governor.usable("body_yaw" if body_only else args.axis))
-        with open(log, "w", newline="") as f:
-            writer = csv.writer(f)
-            writer.writerow(("t", "goal_deg", "set_point_deg", "governed_deg", "mic_dbfs", "stopped", "present_deg"))
-            last = [0.0]
+            mini.enable_motors()
+        try:
+            if body_only:
+                time.sleep(1.0)
+                problem = motor_problem(daemon_status())
+                if problem:
+                    print("not starting:", problem, file=sys.stderr)
+                    return 2
+                joints = list(mini.get_current_joint_positions()[0])  # after switching on: what the motors are now holding
+                initial = {"body_yaw": float(joints[0])}
+                send = body_sender(mini, joints)
+            else:
+                send = MotorLink(mini, present).send
+            return _test(mini, args.axis, limits, initial, workspace, profile, send, log)
+        finally:
+            if body_only:
+                mini.disable_motors()
+                print("motors off")
 
-            def record(row) -> None:
-                if row[0] - last[0] >= 0.1:
-                    last[0] = row[0]
-                    present_now = math.degrees(read_present(mini).positions["body_yaw" if body_only else args.axis])
-                    writer.writerow((*row, round(present_now, 2)))
 
-            runner = Runner(governor, args.axis, ears, send, time.monotonic, time.sleep, input, print, record)
-            try:
-                runner.run(steps_for(args.axis, lo, hi))
-            except NotArmed as e:
-                print("not armed:", e)
-                return 1
-            finally:
-                governor.hold()
-                if body_only:
-                    mini.disable_motors(ids=["body_rotation"])
-                    print("body motor off")
-        print("log:", log)
+def _test(mini, axis, limits, initial, workspace, profile, send, log) -> int:
+    body_only = axis == "body"
+    name = "body_yaw" if body_only else axis
+
+    def present_deg() -> float:
+        return math.degrees(read_present(mini).positions[name])
+
+    governor = Governor(limits, profile.dt, profile.stale_after_s, initial, time.monotonic(), workspace)
+    ears = ears_for(mini, governor.trip)
+    print(f"calibrating: stay quiet ... threshold {ears.calibrate():.1f} dBFS")
+    governor.step(time.monotonic())
+    lo, hi = (math.degrees(v) for v in governor.usable(name))
+    with open(log, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(("t", "goal_deg", "set_point_deg", "governed_deg", "mic_dbfs", "stopped", "present_deg"))
+        last = [0.0]
+
+        def record(row) -> None:
+            if row[0] - last[0] >= 0.1:
+                last[0] = row[0]
+                writer.writerow(row)
+
+        runner = Runner(governor, axis, ears, send, time.monotonic, time.sleep, input, print, record, present_deg)
+        try:
+            runner.run(steps_for(axis, lo, hi, math.degrees(initial[name])))
+        except NotArmed as e:
+            print("not armed:", e)
+            return 1
+        finally:
+            governor.hold()
+    print("log:", log)
     return 0
 
 

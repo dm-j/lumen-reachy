@@ -193,7 +193,7 @@ class Room:
             self.noises.pop(0)  # thrown away, not judged
 
 
-def runner(noises, answers=()):
+def runner(noises, answers=(), present=None):
     room, sent, answers = Room(noises), [], list(answers)
     governor = Governor({"body_yaw": PROFILE.limits["body_yaw"]}, PROFILE.dt, PROFILE.stale_after_s, {"body_yaw": 0.0}, 0.0)
     room.trip = governor.trip
@@ -202,7 +202,8 @@ def runner(noises, answers=()):
         room.t += s
 
     r = Runner(governor, "body", room, lambda p: sent.append(p["body_yaw"]), lambda: room.t, sleep,
-               lambda q: answers.pop(0) if answers else "", room.told.append)
+               lambda q: answers.pop(0) if answers else "", room.told.append,
+               present=present)
     return r, room, sent
 
 
@@ -221,16 +222,26 @@ def test_noise_from_before_it_asked_to_be_armed_does_not_arm_it():
         r.arm(timeout_s=3.0)
 
 
-def test_the_head_target_turns_with_the_body():
-    mini = Mini(yaw=0.2, x=0.05)
-    send = body_sender(mini, 0.0, matrix=lambda rows: rows)
-    send({"body_yaw": 0.0})
+def test_turning_the_body_holds_the_heads_motors_where_they_are():
+    class Joints:
+        sent = []
+
+        def _set_joint_positions(self, head_joint_positions=None, antennas_joint_positions=None):
+            self.sent.append((head_joint_positions, antennas_joint_positions))
+
+    mini = Joints()
+    send = body_sender(mini, [-0.6, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    send({"body_yaw": -0.6})
     assert mini.sent == []
-    send({"body_yaw": 1.2})
-    [(head, antennas, body)] = mini.sent
-    assert antennas is None and body == 1.2
-    assert math.atan2(head[1][0], head[0][0]) == pytest.approx(1.4)
-    assert math.hypot(head[0][3], head[1][3]) == pytest.approx(0.05) and math.atan2(head[1][3], head[0][3]) == pytest.approx(1.2)
+    send({"body_yaw": -0.5})
+    assert mini.sent == [([-0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0], None)]
+
+
+def test_a_robot_that_ignores_the_commands_is_stopped_and_said():
+    r, room, sent = runner([1.5], present=lambda: 0.0)
+    r.arm()
+    assert r.move(20.0) is False and "not following" in r.governor.trip_reason
+    assert math.degrees(sent[-1]) < 14.0
 
 
 def test_it_moves_slowly_once_armed_and_a_noise_stops_it_where_it_is():
@@ -245,6 +256,7 @@ def test_it_moves_slowly_once_armed_and_a_noise_stops_it_where_it_is():
     assert max(abs(b - a) for a, b in zip(sent, sent[1:])) <= math.radians(5.0) * PROFILE.dt * 1.5
 
 
-def test_the_body_starts_with_small_steps_and_returns_to_zero():
-    got = steps_for("body", -75.0, 75.0)
-    assert got[:8] == [5.0, 10.0, 18.75, 37.5, 56.25, 75.0, 0.0, -5.0] and got[-1] == 0.0
+def test_body_steps_are_small_and_measured_from_where_it_starts():
+    got = steps_for("body", -75.0, 75.0, start=-35.0)
+    assert got[:5] == [-30.0, -25.0, -15.0, 5.0, -35.0] and got[5:] == [-40.0, -45.0, -55.0, -75.0, -35.0]
+    assert steps_for("body", -75.0, 75.0, start=60.0)[:4] == [65.0, 70.0, 60.0, 55.0]  # no step past the limit
