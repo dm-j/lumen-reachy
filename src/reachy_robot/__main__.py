@@ -24,6 +24,7 @@ from reachy_world.geometry import Camera, head_rotation
 
 from .body import HardwareBody
 from .eyes import Detector, Eyes
+from .movelog import MoveLog
 from .link import MotorLink, Trim, check_start, daemon_status, motor_problem, read_present
 from .session import ears_for, robot
 
@@ -81,12 +82,18 @@ def main() -> int:
 
         trim = Trim()
 
+        (ROOT / "logs").mkdir(exist_ok=True)
+        moves = open(ROOT / "logs" / f"moves-{time.strftime('%Y%m%d-%H%M%S')}.csv", "w", newline="")
+        movelog = MoveLog(moves, args.profile)
+
         def after(now: float, positions: dict) -> None:
             here = read_present(mini).positions
             eyes.moved_to(now, head_of(here))  # where it IS: the motors stop short of what they are told
             resting = abs(governor.velocities["body_yaw"]) < math.radians(0.5)
             extra = trim.update(now, positions["body_yaw"], here["body_yaw"], resting, governor.tripped)
-            link.send({**positions, "body_yaw": positions["body_yaw"] + extra})
+            sent = {**positions, "body_yaw": positions["body_yaw"] + extra}
+            link.send(sent)
+            movelog.record(now, sent, here)
             apart = link.diverged(now)
             if apart:
                 governor.trip("hardware_error: " + apart)
@@ -99,6 +106,7 @@ def main() -> int:
             pass
         finally:
             running.clear()
+            moves.close()
     return 0
 
 

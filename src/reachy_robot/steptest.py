@@ -79,7 +79,7 @@ class Runner:
             self.governor.set_targets({self.name: math.radians(self.set_point)}, now)
         positions = self.governor.step(now)
         actual = self.present() if self.present else None
-        self._command(positions, now, actual, goal)
+        sent = self._command(positions, now, actual, goal)
         governed = math.degrees(positions[self.name])
         if actual is None or abs(actual - governed) <= BEHIND_DEG + BEHIND_PER_SPEED * self.speed:
             self._behind_since = None
@@ -87,10 +87,10 @@ class Runner:
             self._behind_since = now if self._behind_since is None else self._behind_since
             if now - self._behind_since >= BEHIND_S:
                 self.governor.trip(f"the robot is not following: told {governed:.0f} deg, it reports {actual:.0f}")
-        self.record((now, goal, self.set_point, governed, self.ears.level_dbfs, self.governor.trip_reason, actual))
+        self.record((now, goal, self.set_point, governed, self.ears.level_dbfs, self.governor.trip_reason, actual, math.degrees(sent[self.name])))
         self.sleep(self.governor.dt)
 
-    def _command(self, positions: dict, now: float, actual: float | None = None, goal: float | None = None) -> None:
+    def _command(self, positions: dict, now: float, actual: float | None = None, goal: float | None = None) -> dict:
         """Send the pose, with the body's nudge past the goal. With no `actual` the nudge stays as it was."""
         if self.trim:
             if actual is not None:
@@ -98,6 +98,7 @@ class Runner:
                 self.trim.update(now, positions[self.name], math.radians(actual), resting, self.governor.tripped or goal is None)
             positions = {**positions, self.name: positions[self.name] + self.trim.value}
         self.send(positions)
+        return positions
 
     def _ask(self, question: str) -> str:
         """Ask the operator. Only at rest: what was heard while waiting, the keypress included, is not judged."""
@@ -258,13 +259,9 @@ def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None
     lo, hi = (math.degrees(v) for v in governor.usable(name))
     with open(log, "w", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(("t", "goal_deg", "set_point_deg", "governed_deg", "mic_dbfs", "stopped", "present_deg"))
-        last = [0.0]
-
-        def record(row) -> None:
-            if row[0] - last[0] >= 0.1:
-                last[0] = row[0]
-                writer.writerow(row)
+        writer.writerow(("t", "goal_deg", "set_point_deg", "governed_deg", "mic_dbfs", "stopped", "present_deg", "sent_deg", "speed_deg_s", "profile"))
+        def record(row) -> None:  # every tick: delay and lag need the detail
+            writer.writerow((*row, runner.speed, profile.name))
 
         runner = Runner(governor, axis, ears, send, time.monotonic, time.sleep, input, print, record, present_deg, speed)
         print(f"moving at {runner.speed:.0f} deg/s")

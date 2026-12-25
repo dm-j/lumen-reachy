@@ -24,3 +24,8 @@ play between motor and head. Needs the head step tests first.
 ## Also possible
 Raising the motor's gains or adding integral action in the motor itself. Not checked whether the daemon exposes it; it changes how hard the
 robot pushes on contact, so it would be its own decision.
+
+## Data
+Recorded every control tick (from 2026-12-25): `steptest-*.csv` (goal, governed, sent including the nudge, present, speed, profile) and, from the
+running bridge, `logs/moves-*.csv` (sent and present for every axis, while anything changes). Both stay out of git; copies are kept in `logs/` on the
+development machine. The nine runs before that have samples only every 0.1 s and lack the nudge in the set point.
