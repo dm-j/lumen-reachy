@@ -17,7 +17,7 @@ are, each holding exactly where it is; only the body is then told to move, by it
 the desk, and whether the resting head stays put as it turns.
 
 ## Before anything moves (all must be true)
-1. The daemon listens on loopback only on the Pi, and the one network door is our bridge (S1, S2). Checked from another machine on the tailnet: port 8000 refuses.
+1. Closing the daemon to loopback only (S1, S2) is **deferred** by the operator (2026-12-25): still developing, from any machine on the tailnet.
 2. Profile is **`first_run`** (positions x0.75, dynamics x0.5 of padded). `padded` is used only after `first_run` has passed, and nothing goes beyond `padded`.
 3. The operator's hand is within reach of the **power button**. The robot is on its desk with clear space, nobody else near it, cables clear.
 4. The robot is not speaking and nothing else is making sound (its own speaker would trip the stop). Nobody talks during the test.
