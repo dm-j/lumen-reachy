@@ -1,15 +1,16 @@
-""""Where is it?": look where we are, then where it was last seen, then sweep from one end to the other, then back tipped down.
+""""Where is it?": look where we are, then where it was last seen, then step from one end to the other, then back tipped down.
 
-1. Is it in view now? 2. Else bring its last known bearing into view. 3. Else go to whichever end of the range is nearer and traverse to the other with
-the head level. The body carries the sweep with the head straight ahead; the head turns only at the two ends, to see further round.
-4. Then sweep back the other way, tipped down, for what is low. The head cannot tip down while turned, so this pass is the body's alone and reaches
-less far round.
+1. Is it in view now? 2. Else turn to its last known bearing and look. 3. Else step along the range from whichever end is nearer, the head level.
+The body carries the turns with the head straight; the head turns only at the two ends, to see further round. 4. Then step back the other way,
+tipped down, for what is low. The head cannot tip down while turned, so this pass is the body's alone and reaches less far round.
 
-"stop" (the default) ends at the first confirmed sighting, looking at it. "all" completes both sweeps and reports every match.
-A sighting is confirmed by two frames, so one flicker of the detector finds nothing. Frames must keep coming: without them the search is blind and stops.
+STEP AND STARE (operator, 2026-12-25): move to a station, hold still, take pictures, move on. A moving camera smears, and the robot does not wait
+for recognition: answers arrive later, each with the pose it was taken at. "stop" (the default) then turns back to the thing; "all" finishes both
+passes and reports every match. A sighting is confirmed by two pictures, so one flicker of the detector finds nothing.
 
-Feed it with `observe()` (each detector result, with the head pose AT CAPTURE) and call `update(now)` before each `governor.step(now)` until it
-returns something other than "searching". It sets governor targets and nothing else.
+The caller carries the camera: when `request` is a number, take that picture as soon as the view is still, then call `taken(n)`; give the answer to
+`observe(..., shot=n)` when it comes, or `lost(n)` if it will not. Call `update(now)` before each `governor.step(now)` until it returns something
+other than "searching". It sets governor targets and nothing else.
 """
 from __future__ import annotations
 
@@ -24,12 +25,12 @@ from .aim import LookHere
 from .clearance import Clearance
 from .governor import Governor
 
-CONFIRM = 2  # frames
-LOOK_S = 1.0  # how long a still view is given to show the thing
-BLIND_S = 2.0
-SWEEP_FRACTION = 0.8  # of the body's top speed, so the body keeps up with the set point
-SWEEP_MAX_DEG_S = 25.0  # faster than this the pictures smear, whatever the motors may do
-LEAD_DEG = 6.0  # the set point never runs further ahead of the head than this
+CONFIRM = 2  # pictures
+SHOTS = 2  # at each station
+SHOTS_AT_LAST_PLACE = 3  # enough misses for memory to stop believing it is there
+STATION_DEG = 55.0  # no further apart than this: the view is about 77 degrees wide
+PICTURE_S = 3.0  # a picture not taken in this long: blind
+ANSWER_S = 4.0  # an answer not back in this long: blind
 _AXES = ("body_yaw", "head_yaw", "head_pitch", "head_roll")
 
 
@@ -61,26 +62,35 @@ class Search:
         while down + 1.0 <= math.degrees(governor.usable("head_pitch")[1]) and table(0.0, math.radians(down + 1.0), 0.0) >= margin_m + 0.001:
             down += 1.0
         self.down = down
-        self._pitch = 0.0  # of the pass in progress
-        self._reach = self.extent
         self.phase = "here"
-        self._known = world.find(what, now)  # kept: looking and not finding it can erase it from memory, and the answer should still say where it was
+        self.request: Optional[int] = None  # the picture wanted now
         self.report: Optional[Report] = None
-        self._hits: dict[int, int] = {}  # entry id -> frames it was seen in during this search
-        self._doubted: set[int] = set()  # candidates that did not survive a second look
-        self._since = now  # frames captured before this do not count for the present phase
-        self._until = now + LOOK_S
-        self._last_frame = now
+        self._known = world.find(what, now)  # kept: looking and not finding it can erase it from memory, and the answer should still say where it was
+        self._hits: dict[int, int] = {}  # entry id -> pictures it was seen in during this search
+        self._shot = 0
+        self._left = SHOTS  # pictures still to take where we are
+        self._asked_at = now
+        self._unanswered: dict[int, float] = {}  # shot -> when it was taken
+        self._stations: list[tuple[float, float]] = []  # (gaze, pitch) still to visit, in degrees
+        self._pitch = 0.0  # of the station in hand
+        self._gaze = 0.0
+        self._second_pass = False
         self._look: Optional[LookHere] = None
-        self._candidate: Optional[int] = None
-        self._resume = ""
-        self._gaze = self._end = 0.0
-        self._then = now
+        self._until = now + 30.0
         self._held = {n: governor.positions[n] for n in _AXES}
 
-    # -- what the camera saw ----------------------------------------------------------------------------------------------------------------
-    def observe(self, sightings: Sequence[Sighting], head, captured: float, sharp: bool = True) -> None:
-        self._last_frame = max(self._last_frame, captured)
+    # -- the camera -------------------------------------------------------------------------------------------------------------------------
+    def taken(self, shot: int, now: float) -> None:
+        if shot == self.request:
+            self.request = None
+            self._unanswered[shot] = now
+            self._left -= 1
+
+    def lost(self, shot: int) -> None:
+        self._unanswered.pop(shot, None)
+
+    def observe(self, sightings: Sequence[Sighting], head, captured: float, sharp: bool = True, shot: Optional[int] = None) -> None:
+        self._unanswered.pop(shot, None)
         ids = self.world.see(sightings, head, captured, sharp)
         wanted = {e.id for e in self.world.find(self.what, captured)}
         for eid in set(ids) & wanted:
@@ -89,24 +99,45 @@ class Search:
     def _confirmed(self) -> list[int]:
         return [eid for eid, n in self._hits.items() if n >= CONFIRM and eid in self.world.entries]
 
+    def _ask(self, now: float) -> bool:
+        """Keep a picture requested until this place has had its share. True once they have all been taken."""
+        if self._left <= 0:
+            return True
+        if self.request is None:
+            self._shot += 1
+            self.request, self._asked_at = self._shot, now
+        return False
+
     # -- moving -----------------------------------------------------------------------------------------------------------------------------
-    def _targets(self, gaze: float) -> dict[str, float]:
-        body = min(max(gaze, -self.body_max), self.body_max)
-        head = gaze - body
+    def _targets(self) -> dict[str, float]:
+        body = min(max(self._gaze, -self.body_max), self.body_max)
+        head = self._gaze - body
         # Tip only once the head is (nearly) straight: turning and tipping together can cut too close.
         straight = abs(math.degrees(self.governor.positions["head_yaw"]) - head) < 3.0
         return {n: math.radians(v) for n, v in zip(_AXES, (body, head, self._pitch if straight else 0.0, 0.0))}
 
-    def _gaze_now(self) -> float:
-        p = self.governor.positions
-        return math.degrees(p["body_yaw"] + p["head_yaw"])
+    def _arrived(self, want: dict) -> bool:
+        g = self.governor
+        return (all(abs(g.positions[n] - want[n]) < math.radians(1.0) and abs(g.velocities[n]) < math.radians(2.0) for n in _AXES)
+                and abs(math.degrees(g.positions["head_pitch"]) - self._pitch) < 1.0)
 
-    def _start_sweep(self, now: float) -> None:
-        here = self._gaze_now()
-        start = self._reach if abs(self._reach - here) <= abs(-self._reach - here) else -self._reach  # the nearer end
-        self._gaze, self._end = start, -start
-        self.phase, self._until, self._then = "to_end", now + 30.0, now
+    def _plan(self, reach: float, pitch: float) -> list[tuple[float, float]]:
+        here = math.degrees(self.governor.positions["body_yaw"] + self.governor.positions["head_yaw"])
+        start = reach if abs(reach - here) <= abs(-reach - here) else -reach  # the nearer end
+        steps = max(1, math.ceil(2 * reach / STATION_DEG))
+        return [(start - 2 * start * i / steps, pitch) for i in range(steps + 1)]
 
+    def _next_station(self, now: float) -> None:
+        if not self._stations and not self._second_pass and self.down > 0.0:
+            self._second_pass = True
+            self._stations = self._plan(self.body_max, self.down)
+        if not self._stations:
+            self.phase, self.request = "waiting", None
+            return
+        self._gaze, self._pitch = self._stations.pop(0)
+        self.phase, self._left, self._until = "moving", SHOTS, now + 30.0
+
+    # -- the end ----------------------------------------------------------------------------------------------------------------------------
     def _finish(self, status: str, now: float) -> str:
         seen = self._confirmed()
         entries = self.world.find(self.what, now)
@@ -115,18 +146,9 @@ class Search:
             status = "swept" if keep else "not_found"
             keep += [e for e in {e.id: e for e in self._known + entries}.values() if e.id not in seen]  # not seen again: say so
         self.report = Report(status, tuple(Match(e.id, self.world.describe(e, now), e.az, e.el, e.id in seen) for e in keep))
-        self.phase = "done"
+        self.phase, self.request = "done", None
         self._held = {n: self.governor.positions[n] for n in _AXES}
         return status
-
-    def _check(self, eid: int, now: float) -> None:
-        """Stop and look properly at a candidate before believing it."""
-        e = self.world.entries[eid]
-        self._candidate, self._resume = eid, self.phase
-        self._hits[eid] = 0
-        self._look = LookHere(self.governor, self.table, self.camera, e.az, e.el)
-        self.phase = "checking"
-        self._until = now + 20.0
 
     def update(self, now: float) -> str:
         if self.report:
@@ -134,69 +156,51 @@ class Search:
         g = self.governor
         if g.tripped:
             return self._finish("stopped", now)
-        if now - self._last_frame > BLIND_S:
+        if (self.request is not None and now - self._asked_at > PICTURE_S) or any(now - t > ANSWER_S for t in self._unanswered.values()):
             g.hold()
             return self._finish("blind", now)
-        dt, self._then = now - self._then, now
 
-        if not self.find_all:
+        if not self.find_all and self.phase not in ("turning_to_it",):
             seen = self._confirmed()
-            if seen and self.phase in ("here", "there"):  # looking still: that is enough
-                return self._finish("found", now)
-            fresh = [eid for eid, n in self._hits.items() if n and eid not in self._doubted and eid in self.world.entries]
-            if fresh and self.phase in ("to_end", "sweep"):  # moving: one glimpse is worth stopping for
-                self._check(fresh[0], now)
+            if seen:
+                if self.phase in ("here", "there"):  # still looking at where it was seen
+                    return self._finish("found", now)
+                e = self.world.entries[seen[0]]
+                self._look = LookHere(g, self.table, self.camera, e.az, e.el)
+                self.phase, self.request, self._until = "turning_to_it", None, now + 30.0
 
         if self.phase == "here":
             g.set_targets(self._held, now)
-            if now >= self._until:
+            if self._ask(now) and not self._unanswered:
                 known = self.world.find(self.what, now)
                 if known:
                     self._look = LookHere(g, self.table, self.camera, known[0].az, known[0].el)
-                    self.phase, self._until = "there", now + 30.0
+                    self.phase, self._left, self._until = "going", SHOTS_AT_LAST_PLACE, now + 30.0
                 else:
-                    self._start_sweep(now)
+                    self._stations = self._plan(self.extent, 0.0)
+                    self._next_station(now)
+        elif self.phase == "going":
+            if self._look.update(now) != "moving" or now >= self._until:
+                self.phase = "there"
         elif self.phase == "there":
-            if self._look.update(now) != "moving":
-                if self._since < 0:  # already arrived: waiting for the picture
-                    if now >= self._until:
-                        self._start_sweep(now)
-                else:
-                    self._since, self._until = -1.0, now + LOOK_S
-        elif self.phase == "checking":
-            if self._hits.get(self._candidate, 0) >= CONFIRM:
-                return self._finish("found", now)
-            if self._look.done is None:
-                if self._look.update(now) != "moving":
-                    self._until = now + LOOK_S
-            else:
-                g.set_targets(self._look.plan.pose, now)
-                if now >= self._until:  # a flicker: carry on where the sweep left off
-                    self._doubted.add(self._candidate)
-                    self._hits.pop(self._candidate, None)
-                    self.phase = self._resume  # the set point is where it was
-                    self._until = now + 30.0
-        elif self.phase == "to_end":
-            want = self._targets(self._gaze)
+            g.set_targets(self._look.plan.pose, now)
+            if self._ask(now) and not self._unanswered:
+                self._stations = self._plan(self.extent, 0.0)
+                self._next_station(now)
+        elif self.phase == "moving":
+            want = self._targets()
             g.set_targets(want, now)
-            p = g.positions
-            there = all(abs(p[n] - want[n]) < math.radians(1.5) for n in _AXES) and abs(math.degrees(p["head_pitch"]) - self._pitch) < 1.5
-            if there or now >= self._until:
-                self.phase = "sweep"
-        elif self.phase == "sweep":
-            rate = min(SWEEP_MAX_DEG_S, SWEEP_FRACTION * math.degrees(g.speed_limit("body_yaw")))
-            step = math.copysign(rate * min(max(dt, 0.0), 0.1), self._end - self._gaze)
-            if abs(self._gaze + step - self._gaze_now()) <= LEAD_DEG or abs(self._gaze - self._gaze_now()) > 90.0:
-                self._gaze = min(max(self._gaze + step, -self._reach), self._reach)
-            g.set_targets(self._targets(self._gaze), now)
-            if abs(self._gaze - self._end) < 1e-6 and abs(self._gaze_now() - self._end) < 2.0:
-                self.phase, self._until = "last", now + LOOK_S
-        elif self.phase == "last":
-            g.set_targets(self._targets(self._gaze), now)
-            if now >= self._until:
-                if self._pitch == 0.0 and self.down > 0.0:  # second pass: back the other way, tipped down, the head straight
-                    self._pitch, self._reach = self.down, self.body_max
-                    self._start_sweep(now)
-                else:
-                    return self._finish("swept", now)
+            if self._arrived(want) or now >= self._until:
+                self.phase = "staring"
+        elif self.phase == "staring":
+            g.set_targets(self._targets(), now)
+            if self._ask(now):
+                self._next_station(now)  # the answers can follow
+        elif self.phase == "waiting":
+            g.set_targets(self._targets(), now)
+            if not self._unanswered:
+                return self._finish("swept", now)
+        elif self.phase == "turning_to_it":
+            if self._look.update(now) != "moving" or now >= self._until:
+                return self._finish("found", now)
         return "searching"

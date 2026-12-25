@@ -70,7 +70,7 @@ robot -> host   {"t":"welcome","v":1,"robot":"<name>","caps":{...},"limits_sha25
 |---|---|---|
 | `say` | `id`, `text` (up to 1000 chars), `voice` (a name from `caps.voices`, optional), `interrupt` (bool, default false) | Speak. Speech wobble is added by the robot below the governor. Refused (`speech_done` `refused`) while the speaker is muted. |
 | `look` | `id`, `track_id` (or `target`: `{"box":[...]}` in the last frame), `capture` (bool, default true) | Sets the **transient anchor** (reachy.md section 6). The robot turns, settles, captures, clears the anchor and returns to the primary. One at a time; at most 1 per `look_min_gap_s` (default 2). |
-| `find` | `id`, `what` (a kind of thing or a person's name, up to 64 chars), `all` (bool) | Search: the present view, where it was last seen, then two sweeps (`reachy_governor.search`). Stops at the first sighting unless `all`. A newer `find` or `point` supersedes it. |
+| `find` | `id`, `what` (a kind of thing or a person's name, up to 64 chars), `all` (bool) | Search: the present view, where it was last seen, then two passes, stopping to take pictures (`reachy_governor.search`). Stops at the first sighting unless `all`. A newer `find` or `point` supersedes it. |
 | `point` | `id`, and either `what` (remembered) or `az`, `el` (degrees from the base, left and up positive) | Turn to it. No capture. |
 | `expression` | `id`, `name` (from `caps.expressions`), | A named, robot-defined gesture. The robot decides how; limits still apply. |
 | `attend` | `id`, `mode` (`auto`/`hold`) | `hold` stops attention moves and keeps the head where it is (still governed). `auto` is the default. |

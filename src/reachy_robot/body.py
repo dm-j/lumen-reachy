@@ -7,7 +7,7 @@ from reachy_bridge.body import RobotBody
 
 class HardwareBody(RobotBody):
     def __init__(self, governor, table, camera, eyes, ears, say=lambda text: None, fps: float = 8.0) -> None:
-        super().__init__(governor, table, camera, eyes.see, say, fps)
+        super().__init__(governor, table, camera, eyes, say, fps)
         self.eyes, self.ears = eyes, ears
 
     def find(self, id_: str, what: str, find_all: bool) -> None:

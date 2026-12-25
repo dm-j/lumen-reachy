@@ -149,22 +149,52 @@ class FakeDetector(Detector):
         return ["Alex Example"]
 
 
+def look(eyes):
+    """One picture, recognised; returns the frame or None."""
+    eyes.grab_step()
+    eyes.detect_step()
+    frames = [v for e, v in eyes.poll(None, 0) if e == "frame"]
+    return frames[0] if frames else None
+
+
 def test_eyes_place_a_frame_with_the_pose_at_capture_and_only_keep_it_for_a_name():
     assert jpeg_size(jpeg(1280, 720)) == (1280, 720)
     t, detector = [10.0], FakeDetector()
     eyes = Eyes(lambda: jpeg(1280, 720), detector, Camera.wireless(), clock=lambda: t[0], delay_s=0.1)
-    assert eyes.look_once() is None and eyes.frames == 0  # no pose known for then
+    assert look(eyes) is None and eyes.frames == 0  # no pose known for then
     level, turned = head_rotation(), head_rotation(30)
     eyes.moved_to(9.9, level)
     eyes.moved_to(10.0, turned)
-    frame = eyes.look_once()
-    assert frame.head == level and frame.captured == pytest.approx(9.9) and detector.calls[-1] is False
-    assert eyes.see(None, 0) is frame and eyes.see(None, 0) is None
+    t[0] = 10.0
+    eyes._next = 0.0
+    frame = look(eyes)
+    assert frame.head == level and frame.captured == pytest.approx(9.9) and detector.calls[-1] is False and frame.shot is None
     eyes.want("alex")
-    assert eyes.look_once().sightings[0].name == "Alex" and detector.calls[-2:] == [False, True]
+    eyes._next = 0.0
+    assert look(eyes).sightings[0].name == "Alex" and detector.calls[-2:] == [False, True]
     eyes.want("cup")
-    eyes.look_once()
+    eyes._next = 0.0
+    look(eyes)
     assert detector.calls[-1] is False
+
+
+def test_a_picture_that_was_asked_for_waits_until_the_head_is_still():
+    t = [0.0]
+    eyes = Eyes(lambda: jpeg(1280, 720), FakeDetector(), Camera.wireless(), clock=lambda: t[0], delay_s=0.0)
+    eyes.look_around(False)
+    for i in range(100):  # turning at 30 deg/s
+        t[0] = i * 0.01
+        eyes.moved_to(t[0], head_rotation(0.3 * i))
+    assert eyes.grab_step() is False  # nothing asked, and not looking around
+    eyes.shoot(7)
+    assert eyes.grab_step() is False  # still turning
+    for i in range(100, 130):
+        t[0] = i * 0.01
+        eyes.moved_to(t[0], head_rotation(29.7))
+    assert eyes.grab_step() is True and eyes.poll(None, 0) == [("taken", 7)]
+    eyes.detect_step()
+    [(event, frame)] = eyes.poll(None, 0)
+    assert event == "frame" and frame.shot == 7 and frame.sharp
 
 
 def test_sighting_boxes_are_fractions_and_a_name_is_still_a_person():

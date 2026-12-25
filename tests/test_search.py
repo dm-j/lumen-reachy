@@ -2,6 +2,7 @@ import math
 
 import pytest
 
+from reachy_bridge.eyes import InstantEyes
 from reachy_governor.search import Search
 from reachy_world import Camera, Sighting, World, bearing_to_pixel, head_rotation
 from test_clearance import MARGIN, TABLE, d, make
@@ -27,7 +28,8 @@ class Sim:
         self.p, self.g = make()
         self.now = 0.0
         self.world = World(CAM)
-        self.gaze, self.pitch, self.path = [], [], []
+        self.gaze, self.pitch, self.path, self.still = [], [], [], []
+        self.shots = 0
 
     def head(self):
         q = self.g.positions
@@ -35,26 +37,35 @@ class Sim:
 
     def run(self, what, find_all=False, camera=True, extra=None, at=None, seconds=90.0):
         s = Search(self.g, TABLE, CAM, self.world, what, self.now, find_all)
-        waiting, next_frame, closest, start = [], self.now, math.inf, self.now
+        closest, start = math.inf, self.now
+
+        def see(head, now):
+            return frame(self.scene, head) + (extra(now - start) if extra else []) if camera else None
+
+        eyes = InstantEyes(see, delay=LATE)
+        eyes.look_around(False)
+        asked = None
         while self.now - start < seconds:
             self.now += self.p.dt
-            if camera and self.now >= next_frame:
-                next_frame += 1 / FPS
-                head = self.head()
-                seen = frame(self.scene, head) + (extra(self.now - start) if extra else [])
-                waiting.append((self.now + LATE, seen, head, self.now))
-            while waiting and waiting[0][0] <= self.now:
-                _, seen, head, captured = waiting.pop(0)
-                s.observe(seen, head, captured)
+            for event, value in eyes.poll(self.head(), self.now):
+                if event == "taken":
+                    s.taken(value, self.now)
+                    self.shots += 1
+                    self.still.append(max(map(abs, self.g.velocities.values())))
+                else:
+                    s.observe(value.sightings, value.head, value.captured, value.sharp, value.shot)
             if at and self.now - start >= at[0]:
                 at[1]()
                 at = None
             status = s.update(self.now)
+            if s.request is not None and s.request != asked:
+                asked = s.request
+                eyes.shoot(asked)
             self.g.step(self.now)
             closest = min(closest, d(self.g))
             q = self.g.positions
             self.gaze.append(math.degrees(q["body_yaw"] + q["head_yaw"]))
-            if s.phase == "sweep":
+            if s.phase in ("moving", "staring"):
                 self.pitch.append(math.degrees(q["head_pitch"]))
                 self.path.append((s._pitch, self.gaze[-1]))
             if status != "searching":
@@ -94,11 +105,11 @@ def test_the_sweep_starts_at_the_nearer_end_and_covers_everything(side):
     assert report.status == "not_found" and report.matches == ()
     far = [x for x in sim.gaze if abs(x) > 100]
     assert far[0] * side > 0, "nearer end first"
-    assert max(sim.gaze) > 120 and min(sim.gaze) < -120  # plus half the view: about 170 either side
-    level = [g for p, g in sim.path if p == 0]
+    assert max(sim.gaze) > 118 and min(sim.gaze) < -118  # plus half the view: about 160 either side
     low = [g for p, g in sim.path if p > 0]
-    assert level[0] * side > 0 > level[-1] * side and low[0] * side < 0 < low[-1] * side, "there, then back the other way"
-    assert max(low) > 97 and min(low) < -97 and max(sim.pitch) > 22 and took < 60
+    assert low[0] * side < 0 < low[-1] * side, "there, then back the other way"
+    assert max(low) > 85 and min(low) < -85 and max(sim.pitch) > 22 and took < 45
+    assert sim.shots >= 2 * 11 and max(sim.still) < math.radians(3.0), "every picture is taken holding still"
 
 
 def test_all_matches_and_the_ones_only_remembered():
@@ -122,7 +133,7 @@ def test_one_flicker_finds_nothing():
     shown = []
 
     def flicker(t):
-        if t > 8 and not shown:
+        if t > 3 and not shown:
             shown.append(t)
             return [Sighting("cup", 0.9, (0.45, 0.45, 0.55, 0.55))]
         return []
@@ -131,10 +142,22 @@ def test_one_flicker_finds_nothing():
     assert shown and report.status == "not_found" and not any(m.seen_now for m in report.matches)
 
 
+def test_it_does_not_wait_for_recognition_before_moving_on():
+    quick, slow = Sim(), Sim()
+    _, fast = quick.run("cup")
+    global LATE
+    was, LATE = LATE, 1.5
+    try:
+        _, late = slow.run("cup")
+    finally:
+        LATE = was
+    assert late - fast < 4.0  # one slow answer at the start and one at the end, not one at each of a dozen stations
+
+
 def test_no_pictures_no_sweep():
     sim = Sim([("cup", 100, 0, None)])
     report, took = sim.run("cup", camera=False)
-    assert report.status == "blind" and took < 2.5
+    assert report.status == "blind" and took < 3.5
 
 
 def test_a_noise_ends_it():

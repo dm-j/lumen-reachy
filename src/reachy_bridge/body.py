@@ -15,17 +15,20 @@ from reachy_governor.search import Search
 from reachy_world.geometry import Camera, head_rotation
 from reachy_world.memory import Sighting, World
 
+from .eyes import InstantEyes
+
 See = Callable[[object, float], Optional[Sequence[Sighting]]]
 
 
 class RobotBody:
     def __init__(self, governor: Governor, table: Clearance, camera: Camera, see: See, say: Callable[[str], None], fps: float = 8.0) -> None:
-        self.governor, self.table, self.camera, self.see, self._say = governor, table, camera, see, say
+        self.governor, self.table, self.camera, self._say = governor, table, camera, say
+        # `see` is either eyes (with shoot and poll) or a plain function of the pose.
+        self.sight = see if hasattr(see, "shoot") else InstantEyes(see, fps=fps)
+        self._asked: Optional[int] = None
         self.world = World(camera)
         self.ready, self.why = True, ""
         self.now = 0.0
-        self.every = 1.0 / fps
-        self._next_frame = 0.0
         self._done: list[dict] = []
         self._task: Optional[tuple[str, str, str, object]] = None  # (kind, id, what, Search or LookHere)
 
@@ -36,17 +39,17 @@ class RobotBody:
     # -- the loop ---------------------------------------------------------------------------------------------------------------------------
     def step(self, now: float) -> dict[str, float]:
         self.now = now
-        head = self.head()
-        if now >= self._next_frame:
-            self._next_frame = now + self.every
-            seen = self.see(head, now)
-            if seen is not None:
-                # A real camera answers late, with the pose it saw from; the simulator answers at once, with a bare list.
-                sightings, at, when, sharp = (seen.sightings, seen.head, seen.captured, seen.sharp) if hasattr(seen, "captured") else (seen, head, now, True)
-                if self._task and self._task[0] == "find":
-                    self._task[3].observe(sightings, at, when, sharp)
+        search = self._task[3] if self._task and self._task[0] == "find" else None
+        for event, value in self.sight.poll(self.head(), now):
+            if event == "frame":
+                if search:
+                    search.observe(value.sightings, value.head, value.captured, value.sharp, value.shot)
                 else:
-                    self.world.see(sightings, at, when, sharp)
+                    self.world.see(value.sightings, value.head, value.captured, value.sharp)
+            elif search and event == "taken":
+                search.taken(value, now)
+            elif search and event == "lost":
+                search.lost(value)
         if self._task:
             kind, id_, what, run = self._task
             status = run.update(now)
@@ -58,6 +61,11 @@ class RobotBody:
                 else:
                     self._done.append({"t": "point_done", "id": id_, "result": status, "text": what})
                 self._task = None
+        search = self._task[3] if self._task and self._task[0] == "find" else None
+        self.sight.look_around(search is None)  # a search takes its own pictures, when the view is still
+        if search and search.request is not None and search.request != self._asked:
+            self._asked = search.request
+            self.sight.shoot(search.request)
         return self.governor.step(now)
 
     def poll(self) -> list[dict]:
@@ -76,6 +84,7 @@ class RobotBody:
     # -- intents ----------------------------------------------------------------------------------------------------------------------------
     def find(self, id_: str, what: str, find_all: bool) -> None:
         self._end("superseded")
+        self._asked = None
         self._task = ("find", id_, what, Search(self.governor, self.table, self.camera, self.world, what, self.now, find_all))
 
     def point(self, id_: str, what: Optional[str], az: Optional[float], el: Optional[float]) -> None:

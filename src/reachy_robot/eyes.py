@@ -1,32 +1,28 @@
 """The camera and the detector: frames go out to the detector, sightings come back stamped with the head pose at the moment of capture.
 
-`look_once()` does one round trip (run it in a thread, or call it directly in tests). `see(head, now)` hands the control loop the newest result.
+`grab_step()` takes a picture and `detect_step()` recognises one; `run()` does both on their own threads and `poll()` hands the results to the
+control loop. A picture that is asked for (a search) waits until the head is still.
 Frames are sent in search mode (nothing saved, no faces) unless a named person is being looked for and a person is in view.
 """
 from __future__ import annotations
 
 import json
 import math
+import queue
 import threading
 import time
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 
+from reachy_bridge.eyes import Frame
 from reachy_world.geometry import Camera, PoseHistory
 from reachy_world.memory import Sighting
 
 CAMERA_DELAY_S = 0.08  # a frame handed over now was taken about this long ago; NOT MEASURED
 SMEAR_DEG = 1.5  # the head turning more than this in 50 ms: the picture is not to be trusted for "it is not there"
-
-
-@dataclass(frozen=True)
-class Frame:
-    sightings: Sequence[Sighting]
-    head: object  # rotation at capture
-    captured: float
-    sharp: bool
+STILL_S, STILL_DEG = 0.15, 0.7  # a picture that was asked for waits until the head has moved less than this for this long
+STILL_PATIENCE_S = 1.5  # then it is taken anyway and marked as smeared
 
 
 def jpeg_size(data: bytes) -> tuple[int, int]:
@@ -65,12 +61,19 @@ def sightings(found: Sequence[dict], width: int, height: int) -> list[Sighting]:
 
 
 class Eyes:
+    """Two jobs on two threads: `grab_step` takes pictures (when one is asked for and the view is still, or now and then by itself), and
+    `detect_step` sends them to the detector. The robot moves on as soon as a picture is taken; the answer follows."""
+
     def __init__(self, grab: Callable[[], Optional[bytes]], detector: Detector, camera: Camera,
-                 clock: Callable[[], float] = time.monotonic, delay_s: float = CAMERA_DELAY_S) -> None:
-        self.grab, self.detector, self.camera, self.clock, self.delay_s = grab, detector, camera, clock, delay_s
+                 clock: Callable[[], float] = time.monotonic, delay_s: float = CAMERA_DELAY_S, fps: float = 4.0) -> None:
+        self.grab, self.detector, self.camera, self.clock, self.delay_s, self.every = grab, detector, camera, clock, delay_s, 1.0 / fps
         self.poses = PoseHistory()
         self._lock = threading.Lock()
-        self._latest: Optional[Frame] = None
+        self._events: list[tuple] = []
+        self._pictures: queue.Queue = queue.Queue(maxsize=8)
+        self._asked: Optional[tuple[int, float]] = None  # (shot, when)
+        self._looking_around = True
+        self._next = 0.0
         self._wanted: Optional[str] = None
         self._people: Sequence[str] = ()
         self.failures = 0
@@ -85,20 +88,73 @@ class Eyes:
     def want(self, what: Optional[str]) -> None:
         self._wanted = what.strip().lower() if what else None
 
-    def _smeared(self, t: float, head) -> bool:
-        before = self.poses.at(t - 0.05)
-        if before is None:
-            return False
-        # angle between the two "forward" directions
-        dot = sum(head[i][0] * before[i][0] for i in range(3))
-        return math.degrees(math.acos(max(-1.0, min(1.0, dot)))) > SMEAR_DEG
+    def shoot(self, shot: int) -> None:
+        with self._lock:
+            self._asked = (shot, self.clock())
 
-    def look_once(self) -> Optional[Frame]:
+    def look_around(self, on: bool) -> None:
+        self._looking_around = on
+
+    def poll(self, head, now: float) -> list[tuple]:
+        with self._lock:
+            out, self._events = self._events, []
+        return out
+
+    def _turned(self, a, b) -> float:
+        dot = sum(a[i][0] * b[i][0] for i in range(3))  # the angle between the two "forward" directions
+        return math.degrees(math.acos(max(-1.0, min(1.0, dot))))
+
+    def _moving(self, t: float, window: float, limit: float) -> bool:
+        now_at, before = self.poses.at(t), self.poses.at(t - window)
+        return now_at is None or before is None or self._turned(now_at, before) > limit
+
+    def _event(self, *event) -> None:
+        with self._lock:
+            self._events.append(event)
+
+    def grab_step(self) -> bool:
+        """Take one picture if one is due. Returns whether it did."""
+        now = self.clock()
+        with self._lock:
+            asked = self._asked
+            if asked is not None:
+                if self._moving(now - self.delay_s, STILL_S, STILL_DEG) and now - asked[1] < STILL_PATIENCE_S:
+                    return False
+            elif not self._looking_around or now < self._next:
+                return False
+        self._next = now + self.every
+        captured = now - self.delay_s
         try:
-            captured = self.clock() - self.delay_s
             jpeg = self.grab()
             if not jpeg:
                 raise ValueError("the camera gave no frame")
+        except Exception as e:  # the search notices that no picture comes
+            self.failures += 1
+            self.error = str(e)[:200]
+            return False
+        with self._lock:
+            head = self.poses.at(captured)
+            if head is None:
+                return False  # the pose then is not known: the picture cannot be placed
+            sharp = not self._moving(captured, 0.05, SMEAR_DEG)
+        if self._pictures.full():
+            return False  # the detector is behind: leave the request standing
+        shot = asked[0] if asked else None
+        if shot is not None:  # say "taken" before the picture can be recognised: the answer must not arrive first
+            with self._lock:
+                if self._asked and self._asked[0] == shot:
+                    self._asked = None
+            self._event("taken", shot)
+        self._pictures.put_nowait((jpeg, head, captured, sharp, shot))  # only this thread adds, so there is room
+        return True
+
+    def detect_step(self, wait: float = 0.0) -> bool:
+        """Recognise one waiting picture. Returns whether there was one."""
+        try:
+            jpeg, head, captured, sharp, shot = self._pictures.get(timeout=wait) if wait else self._pictures.get_nowait()
+        except queue.Empty:
+            return False
+        try:
             width, height = jpeg_size(jpeg)
             if abs(width / height - self.camera.width / self.camera.height) > 0.01:
                 raise ValueError(f"the camera frame is {width}x{height}, not the shape the lens model is for")
@@ -108,26 +164,22 @@ class Eyes:
                     self._people = [n.lower() for n in self.detector.people()]
                 if any(self._wanted == n or self._wanted in n.split() for n in self._people):
                     found = self.detector.detect(jpeg, keep=True)  # names need a kept picture
-        except Exception as e:  # the camera or the network: the search notices it is blind and stops
+        except Exception as e:  # the network or the detector
             self.failures += 1
             self.error = str(e)[:200]
-            return None
-        with self._lock:
-            head = self.poses.at(captured)
-            if head is None:
-                return None  # the pose then is not known: the frame cannot be placed
-            frame = Frame(sightings(found, width, height), head, captured, not self._smeared(captured, head))
-            self._latest = frame
+            if shot is not None:
+                self._event("lost", shot)
+            return True
         self.frames += 1
-        return frame
+        self._event("frame", Frame(sightings(found, width, height), head, captured, sharp, shot))
+        return True
 
-    def see(self, head, now: float) -> Optional[Frame]:
-        with self._lock:
-            frame, self._latest = self._latest, None
-        return frame
+    def run(self, running: threading.Event) -> None:
+        def recognise() -> None:
+            while running.is_set():
+                self.detect_step(wait=0.2)
 
-    def run(self, running: threading.Event, fps: float = 8.0) -> None:
+        threading.Thread(target=recognise, daemon=True).start()
         while running.is_set():
-            started = time.monotonic()
-            self.look_once()
-            time.sleep(max(0.01, 1.0 / fps - (time.monotonic() - started)))
+            if not self.grab_step():
+                time.sleep(0.02)
