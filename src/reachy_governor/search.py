@@ -28,6 +28,7 @@ CONFIRM = 2  # frames
 LOOK_S = 1.0  # how long a still view is given to show the thing
 BLIND_S = 2.0
 SWEEP_FRACTION = 0.8  # of the body's top speed, so the body keeps up with the set point
+SWEEP_MAX_DEG_S = 25.0  # faster than this the pictures smear, whatever the motors may do
 LEAD_DEG = 6.0  # the set point never runs further ahead of the head than this
 _AXES = ("body_yaw", "head_yaw", "head_pitch", "head_roll")
 
@@ -183,7 +184,7 @@ class Search:
             if there or now >= self._until:
                 self.phase = "sweep"
         elif self.phase == "sweep":
-            rate = SWEEP_FRACTION * math.degrees(g.speed_limit("body_yaw"))
+            rate = min(SWEEP_MAX_DEG_S, SWEEP_FRACTION * math.degrees(g.speed_limit("body_yaw")))
             step = math.copysign(rate * min(max(dt, 0.0), 0.1), self._end - self._gaze)
             if abs(self._gaze + step - self._gaze_now()) <= LEAD_DEG or abs(self._gaze - self._gaze_now()) > 90.0:
                 self._gaze = min(max(self._gaze + step, -self._reach), self._reach)

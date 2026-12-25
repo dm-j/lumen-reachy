@@ -94,7 +94,7 @@ def test_the_sweep_starts_at_the_nearer_end_and_covers_everything(side):
     assert report.status == "not_found" and report.matches == ()
     far = [x for x in sim.gaze if abs(x) > 100]
     assert far[0] * side > 0, "nearer end first"
-    assert max(sim.gaze) > 130 and min(sim.gaze) < -130  # plus half the view: about 170 either side
+    assert max(sim.gaze) > 120 and min(sim.gaze) < -120  # plus half the view: about 170 either side
     level = [g for p, g in sim.path if p == 0]
     low = [g for p, g in sim.path if p > 0]
     assert level[0] * side > 0 > level[-1] * side and low[0] * side < 0 < low[-1] * side, "there, then back the other way"

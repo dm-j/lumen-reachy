@@ -18,7 +18,7 @@ from typing import Callable
 from reachy_governor.governor import Governor
 from reachy_governor.limits import load_profile
 
-from .link import MotorLink, check_start, daemon_status, motor_problem, read_present
+from .link import MotorLink, Trim, check_start, daemon_status, motor_problem, read_present
 from .session import ears_for, robot
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,13 +26,14 @@ AXES = ("body", "head_pitch", "head_roll", "head_yaw", "antenna_left", "antenna_
 FRACTIONS = (0.25, 0.5, 0.75, 1.0)
 BODY_STEPS_DEG = (10.0, 20.0, 40.0)  # from where the body starts; its soft motor stops some degrees short, so 5 showed nothing
 BEHIND_DEG, BEHIND_S = 12.0, 1.0  # the robot this far behind what it was told, this long: it is not following
+BEHIND_PER_SPEED = 0.4  # ...plus this much per degree a second: the soft motors lag more the faster they go
 HOLD_S = 5.0
 SETTLE_S = 0.7  # after a keypress: what is heard until then is thrown away
 
 
 def speed_deg(axis: str) -> float:
     """Test speed, degrees a second. The body sticks and jumps when driven very slowly."""
-    return 10.0 if axis == "body" or axis.startswith("antenna") else 5.0
+    return 20.0 if axis == "body" else 10.0 if axis.startswith("antenna") else 5.0
 
 
 def steps_for(axis: str, lo: float, hi: float, start: float = 0.0) -> list[float]:
@@ -63,8 +64,9 @@ class Runner:
         self.governor, self.axis, self.ears, self.send = governor, axis, ears, send
         self.clock, self.sleep, self.ask, self.tell, self.record = clock, sleep, ask, tell, record
         self.present, self._behind_since = present, None
-        self.speed = speed_deg(axis) if speed is None else speed
         self.name = "body_yaw" if axis == "body" else axis
+        self.speed = min(speed_deg(axis) if speed is None else speed, math.degrees(governor.speed_limit(self.name)))
+        self.trim = Trim() if axis == "body" else None
         self.armed = False
         self.set_point = math.degrees(governor.positions[self.name])
 
@@ -76,10 +78,10 @@ class Runner:
             self.set_point += max(-step, min(step, goal - self.set_point))
             self.governor.set_targets({self.name: math.radians(self.set_point)}, now)
         positions = self.governor.step(now)
-        self.send(positions)
-        governed = math.degrees(positions[self.name])
         actual = self.present() if self.present else None
-        if actual is None or abs(actual - governed) <= BEHIND_DEG:
+        self._command(positions, now, actual, goal)
+        governed = math.degrees(positions[self.name])
+        if actual is None or abs(actual - governed) <= BEHIND_DEG + BEHIND_PER_SPEED * self.speed:
             self._behind_since = None
         else:
             self._behind_since = now if self._behind_since is None else self._behind_since
@@ -88,12 +90,21 @@ class Runner:
         self.record((now, goal, self.set_point, governed, self.ears.level_dbfs, self.governor.trip_reason, actual))
         self.sleep(self.governor.dt)
 
+    def _command(self, positions: dict, now: float, actual: float | None = None, goal: float | None = None) -> None:
+        """Send the pose, with the body's nudge past the goal. With no `actual` the nudge stays as it was."""
+        if self.trim:
+            if actual is not None:
+                resting = goal is not None and abs(self.set_point - goal) < 0.05 and self._still()
+                self.trim.update(now, positions[self.name], math.radians(actual), resting, self.governor.tripped or goal is None)
+            positions = {**positions, self.name: positions[self.name] + self.trim.value}
+        self.send(positions)
+
     def _ask(self, question: str) -> str:
         """Ask the operator. Only at rest: what was heard while waiting, the keypress included, is not judged."""
         answer = self.ask(question).strip().lower()
         for _ in range(int(SETTLE_S / self.governor.dt)):
             self.ears.flush(self.clock())
-            self.send(self.governor.step(self.clock()))
+            self._command(self.governor.step(self.clock()), self.clock())
             self.sleep(self.governor.dt)
         return answer
 
@@ -183,8 +194,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.stop_level is not None and not -30.0 <= args.stop_level <= -1.0:
         parser.error("--stop-level is -30 to -1")
-    if args.speed is not None and not 1.0 <= args.speed <= 20.0:
-        parser.error("--speed is 1 to 20 degrees a second")
+    if args.speed is not None and not 1.0 <= args.speed <= 60.0:
+        parser.error("--speed is 1 to 60 degrees a second; first_run allows the body 30, padded 60")
     profile = load_profile(ROOT / "limits" / "reachy_mini_wireless.json", args.profile)
     log = ROOT / f"steptest-{args.axis}-{time.strftime('%Y%m%d-%H%M%S')}.csv"
     body_only = args.axis == "body"
@@ -256,7 +267,7 @@ def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None
                 writer.writerow(row)
 
         runner = Runner(governor, axis, ears, send, time.monotonic, time.sleep, input, print, record, present_deg, speed)
-        print(f"moving at {min(runner.speed, math.degrees(governor.speed_limit(name))):.0f} deg/s")
+        print(f"moving at {runner.speed:.0f} deg/s")
         try:
             runner.run(steps_for(axis, lo, hi, math.degrees(initial[name])))
         except NotArmed as e:

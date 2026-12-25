@@ -24,7 +24,7 @@ from reachy_world.geometry import Camera, head_rotation
 
 from .body import HardwareBody
 from .eyes import Detector, Eyes
-from .link import MotorLink, check_start, daemon_status, motor_problem, read_present
+from .link import MotorLink, Trim, check_start, daemon_status, motor_problem, read_present
 from .session import ears_for, robot
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,9 +79,14 @@ def main() -> int:
         def before(now: float) -> None:
             ears.pump(now)
 
+        trim = Trim()
+
         def after(now: float, positions: dict) -> None:
-            eyes.moved_to(now, head_of(read_present(mini).positions))  # where it IS: the motors stop short of what they are told
-            link.send(positions)
+            here = read_present(mini).positions
+            eyes.moved_to(now, head_of(here))  # where it IS: the motors stop short of what they are told
+            resting = abs(governor.velocities["body_yaw"]) < math.radians(0.5)
+            extra = trim.update(now, positions["body_yaw"], here["body_yaw"], resting, governor.tripped)
+            link.send({**positions, "body_yaw": positions["body_yaw"] + extra})
             apart = link.diverged(now)
             if apart:
                 governor.trip("hardware_error: " + apart)

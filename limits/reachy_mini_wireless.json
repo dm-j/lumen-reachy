@@ -49,10 +49,10 @@
         "body_yaw": {
           "lo": -112,
           "hi": 112,
-          "vmax": 20,
-          "amax": 100,
-          "jmax": 360,
-          "source": "D1/E1 body +-160; 112 keeps body + relative head (112 + 50) inside 90 percent of the documented head +-180. Dynamics at or below U1 sweep_look peaks (101, 104, 360); vmax 20 chosen with the operator: start slow, raise later. The body carries the whole head: confirm on the robot."
+          "vmax": 60,
+          "amax": 240,
+          "jmax": 1800,
+          "source": "D1/E1 body +-160; 112 keeps body + relative head (112 + 50) inside 90 percent of the documented head +-180. Dynamics below U1 peaks: raised 2026-12-25 by the operator to 60 deg/s (from 20) after the first body run, where slow moves fought friction and stopped short. Acceleration and jerk raised with it, above U1's peaks, so that stopping room does not eat the range. The body carries the whole head: confirm on the robot."
         },
         "antenna_left": {
           "lo": -45,
@@ -104,9 +104,9 @@
         "body_yaw": {
           "lo": -84,
           "hi": 84,
-          "vmax": 10,
-          "amax": 50,
-          "jmax": 180,
+          "vmax": 30,
+          "amax": 120,
+          "jmax": 900,
           "source": "padded positions x0.75, dynamics x0.5"
         },
         "antenna_left": {

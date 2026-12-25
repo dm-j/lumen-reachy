@@ -13,7 +13,7 @@ what the test relies on, with one exception: a hardware error reported by the mo
 `python -m reachy_robot.steptest body`. Turning the body cannot bring the head into the body, so it goes first. Only the body motor is switched on; the head stays
 resting as it lies, and Pollen's wake-up move (outside our filter) is not needed. Pollen's software sends nothing to any motor unless all are switched on, so all
 are, each holding exactly where it is; only the body is then told to move, by its joint angle. Steps: 10, 20 and 40 degrees from where it starts, each way, at
-10 degrees/s (slower, it sticks and jumps; `--speed` changes it, up to the profile's limit). If the robot does not follow, the test stops and says so. The same arming by noise, keypress per step and noise to stop apply. The motors are switched off at the end. Watch for a snagged cable or something on
+20 degrees/s (slower, it sticks and jumps; `--speed` changes it: up to 30 with `first_run`, 60 with `--profile padded`; step up 20, 40, 60, stopping it by noise once at each). At rest the command is nudged up to 10 degrees past the goal until the robot reports it has arrived. If the robot does not follow, the test stops and says so. The same arming by noise, keypress per step and noise to stop apply. The motors are switched off at the end. Watch for a snagged cable or something on
 the desk, and whether the resting head stays put as it turns.
 
 ## Before anything moves (all must be true)

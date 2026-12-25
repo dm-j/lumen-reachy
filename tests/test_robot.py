@@ -9,7 +9,7 @@ from reachy_governor.limits import load_profile
 from reachy_governor.noise_stop import NoiseStop
 from reachy_robot.ears import Buffered, Ears
 from reachy_robot.eyes import Detector, Eyes, jpeg_size, sightings
-from reachy_robot.link import MotorLink, NotReady, check_start, motor_problem, read_present
+from reachy_robot.link import MotorLink, NotReady, Trim, check_start, motor_problem, read_present
 from reachy_robot.steptest import NotArmed, Runner, body_sender, steps_for
 from reachy_world.geometry import Camera, head_rotation
 
@@ -74,7 +74,7 @@ def test_a_robot_that_does_not_follow_is_noticed():
     mini = Mini()
     link = MotorLink(mini, read_present(mini), matrix=lambda rows: rows)
     mini.stuck = True
-    link.send({**read_present(mini).positions, "body_yaw": math.radians(30)})
+    link.send({**read_present(mini).positions, "body_yaw": math.radians(40)})
     assert link.diverged(0.0) is None and "body_yaw" in link.diverged(1.0)
 
 
@@ -240,8 +240,8 @@ def test_turning_the_body_holds_the_heads_motors_where_they_are():
 def test_a_robot_that_ignores_the_commands_is_stopped_and_said():
     r, room, sent = runner([1.5], present=lambda: 0.0)  # reports nothing moved
     r.arm()
-    assert r.move(30.0) is False and "not following" in r.governor.trip_reason
-    assert math.degrees(sent[-1]) < 26.0
+    assert r.move(60.0) is False and "not following" in r.governor.trip_reason
+    assert math.degrees(sent[-1]) < 55.0
 
 
 def test_it_moves_slowly_once_armed_and_a_noise_stops_it_where_it_is():
@@ -249,14 +249,44 @@ def test_it_moves_slowly_once_armed_and_a_noise_stops_it_where_it_is():
     r.arm()
     assert r.move(5.0) is True and math.degrees(sent[-1]) == pytest.approx(5.0, abs=0.6)
     room.noises = [room.t + 1.0]
-    assert r.move(20.0) is False
+    assert r.move(40.0) is False
     for _ in range(300):
         r._tick(None)
-    assert 8.0 < math.degrees(sent[-1]) < 19.0  # it was 1 s into a move from 5 to 20 at 10 deg/s, then coasted
-    assert max(abs(b - a) for a, b in zip(sent, sent[1:])) <= math.radians(10.0) * PROFILE.dt * 1.5
+    assert 8.0 < math.degrees(sent[-1]) < 30.0  # stopped on the way from 5 to 40, then coasted
+    assert max(abs(b - a) for a, b in zip(sent, sent[1:])) <= math.radians(20.0) * PROFILE.dt * 1.5
 
 
 def test_body_steps_are_small_and_measured_from_where_it_starts():
     got = steps_for("body", -75.0, 75.0, start=-35.0)
     assert got == [-25.0, -15.0, 5.0, -35.0, -45.0, -55.0, -75.0, -35.0]
     assert steps_for("body", -75.0, 75.0, start=60.0)[:3] == [70.0, 60.0, 50.0]  # no step past the limit
+
+
+def sticky(trim_on, goal=20.0, pull=4.0):
+    """A body that stops `pull` degrees short of whatever it is told, as the real one does."""
+    trim, here, told = Trim(), 0.0, math.radians(goal)
+    for i in range(500):
+        extra = trim.update(i * 0.01, told, here, resting=True) if trim_on else 0.0
+        short = told + extra - here
+        if abs(short) > math.radians(pull):
+            here += short - math.copysign(math.radians(pull), short)
+    return math.degrees(here), math.degrees(trim.value)
+
+
+def test_the_nudge_gets_a_sticky_body_to_the_goal_and_is_bounded():
+    assert sticky(False)[0] == pytest.approx(16.0, abs=0.1)
+    here, extra = sticky(True)
+    assert here == pytest.approx(20.0, abs=0.6) and extra < 5.0
+    here, extra = sticky(True, pull=30.0)  # something in the way
+    assert extra == pytest.approx(10.0) and here < 1.0
+
+
+def test_the_nudge_is_let_go_while_moving_and_held_when_stopped():
+    trim = Trim()
+    for i in range(100):
+        trim.update(i * 0.01, 0.2, 0.0, resting=True)
+    held = trim.value
+    assert held > 0.05 and trim.update(1.0, 0.2, 0.0, resting=True, frozen=True) == held
+    for i in range(200):
+        trim.update(1.0 + i * 0.01, 0.5, 0.0, resting=False)
+    assert trim.value == 0.0

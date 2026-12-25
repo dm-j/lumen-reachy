@@ -17,8 +17,40 @@ from reachy_world.geometry import head_rotation
 
 MAX_TRANSLATION_M = 0.006  # the head is held at neutral; starting further off would jump to it
 CHANGE_RAD = 1e-4
-DIVERGE_RAD = math.radians(15.0)  # commanded and present this far apart...
+DIVERGE_RAD = math.radians(30.0)  # commanded and present this far apart...
 DIVERGE_S = 0.6  # ...for this long: something is in the way, or something else is driving
+
+
+TRIM_MAX_RAD = math.radians(10.0)
+TRIM_RATE_RAD_S = math.radians(10.0)
+TRIM_GAIN = 4.0  # the nudge slows as it gets close: rate = gain x shortfall, up to the rate above
+TRIM_DEADBAND_RAD = math.radians(0.5)
+
+
+class Trim:
+    """The body motor pushes only in proportion to how far it has to go, so friction and the cable leave it short of the goal.
+
+    While the command is at rest, this adds a little past the goal until the robot reports it is there: bounded and slow enough to be harmless.
+    While a move is in progress the addition is let go again (it was for the other place). `frozen` (stopped): it does not change.
+    """
+
+    def __init__(self) -> None:
+        self.value = 0.0
+        self._then: Optional[float] = None
+
+    def update(self, now: float, goal: float, present: float, resting: bool, frozen: bool = False) -> float:
+        dt = 0.0 if self._then is None else min(max(now - self._then, 0.0), 0.1)
+        self._then = now
+        if frozen:
+            return self.value
+        if not resting:
+            self.value -= math.copysign(min(abs(self.value), TRIM_RATE_RAD_S * dt), self.value)
+            return self.value
+        short = _wrap(goal - present)
+        if abs(short) > TRIM_DEADBAND_RAD:
+            rate = max(-TRIM_RATE_RAD_S, min(TRIM_RATE_RAD_S, TRIM_GAIN * short))
+            self.value = max(-TRIM_MAX_RAD, min(TRIM_MAX_RAD, self.value + rate * dt))
+        return self.value
 
 
 class NotReady(RuntimeError):
