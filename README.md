@@ -31,7 +31,7 @@ Give the governor a `Clearance` table and it only takes a step from which it cou
 ### Look here (`src/reachy_governor/aim.py`)
 `LookHere` turns a bearing into a safe posture (turns under 20 degrees are the head's alone, larger ones go to the body), drives the governor there, takes one detour (level, turn, tip) if the direct way is blocked, and reports `centred`, `in_view`, `out_of_reach` or `stopped`. Not yet connected to the bridge.
 
-A noise stop or hold slows the body to rest without swinging back; with the proposed dynamics it can coast up to about 14 degrees first.
+A noise stop or hold slows the body to rest without swinging back; the body can coast about 5 degrees first (2.4 on `first_run`).
 
 ### World memory (`src/reachy_world`)
 A pixel and the head pose at capture give a bearing from the base (`geometry.py`, with Pollen's calibration for the Wireless camera); `memory.py` keeps what was seen in which direction. Out of view, belief only fades with age (a chair over hours, a person over seconds); in view and repeatedly not found, it drops. A remembered bearing only has to bring the thing into view: the live picture takes over from there. Direction only, no distance, so "gone" and "hidden" look the same; it does not yet notice the robot being moved; the half-lives and gates are chosen, not tuned. Not yet connected to the bridge or a detector.
@@ -40,7 +40,7 @@ A pixel and the head pose at capture give a bearing from the base (`geometry.py`
 `Governor.trip(reason)` (any thread) latches a controlled stop; `NoiseStop` (`noise_stop.py`) trips it on a loud noise and fails closed on a dead microphone. The plan for the first real movement is `docs/step-test.md`. Nothing here is connected to a robot.
 
 ### Limits (`limits/reachy_mini_wireless.json`)
-Proposed limits derived from Pollen's docs and code, with a source for every number (loaded by `reachy_governor.limits`). Profiles: `padded` and `first_run`. **Not measured on the operator's robot.** **The body-turn limits are proposed and not yet accepted by the operator.** `head_yaw` is relative to the body, and `automatic_body_yaw` must be off. The antenna range and all accelerations and jerks are chosen, not documented.
+Proposed limits derived from Pollen's docs and code, with a source for every number (loaded by `reachy_governor.limits`). Profiles: `padded` and `first_run`. **Not measured on the operator's robot.** The body turns slowly to start with (20 deg/s), to be raised after watching the real robot. `head_yaw` is relative to the body, and `automatic_body_yaw` must be off. The antenna range and all accelerations and jerks are chosen, not documented.
 
 ### What is NOT proven yet
 * The test limits are synthetic; the real file is proposed, not measured. Nothing has run against the daemon's simulator (`--sim`) or the robot.
