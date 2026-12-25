@@ -228,3 +228,18 @@ def test_a_clap_stops_the_real_profile_in_time():
     assert g.tripped
     assert all(abs(v) < 1e-3 for v in g.velocities.values())  # everything came to rest
     assert g.guard_events == 0
+
+
+def test_the_robots_settings_ignore_talk_and_put_up_with_a_noisy_room():
+    def room(level_db, **kw):
+        a = 10 ** (level_db / 20)
+        stop = NoiseStop(lambda reason: None, min_threshold_dbfs=-20.0, max_threshold_dbfs=-8.0, min_margin_db=6.0, **kw)
+        return stop, stop.calibrate([[a, -a] * 160 for _ in range(150)], 0.0)
+
+    stop, threshold = room(-60.0)
+    assert threshold == -20.0  # a silent room does not make talk at -25 a stop
+    talk, shout = 10 ** (-25 / 20), 10 ** (-12 / 20)
+    assert stop.feed([talk, -talk] * 160, 0.1) is False and stop.feed([shout, -shout] * 160, 0.12) is True
+    assert room(-20.0)[1] == -8.0  # would have been -5: held at the most that can be asked of a shout
+    with pytest.raises(ValueError, match="too noisy"):
+        room(-12.0)

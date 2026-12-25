@@ -30,4 +30,4 @@ def ears_for(mini, on_trip) -> Ears:
     microphone = Buffered(mini.media.get_audio_sample)
     _readers.append(microphone)
     # A quiet room reads about -90 dBFS through the array's noise suppression; a dead microphone reads about -180.
-    return Ears(microphone.take, NoiseStop(on_trip, min_noise_floor_dbfs=-120.0), mini.media.get_input_audio_samplerate())
+    return Ears(microphone.take, NoiseStop(on_trip, min_noise_floor_dbfs=-120.0, min_threshold_dbfs=-20.0, max_threshold_dbfs=-8.0, min_margin_db=6.0), mini.media.get_input_audio_samplerate())

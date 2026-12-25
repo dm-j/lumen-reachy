@@ -36,6 +36,8 @@ class NoiseStop:
         min_noise_floor_dbfs: float = -85.0,
         max_threshold_dbfs: float = -10.0,
         dead_after_s: float = 0.5,
+        min_threshold_dbfs: Optional[float] = None,
+        min_margin_db: Optional[float] = None,
     ) -> None:
         if not (chunk_s > 0 and margin_db > 0 and min_chunks >= 1 and 50.0 <= percentile <= 100.0 and dead_after_s > 0):
             raise ValueError("bad NoiseStop parameters")
@@ -47,6 +49,9 @@ class NoiseStop:
         self.min_noise_floor_dbfs = min_noise_floor_dbfs
         self.max_threshold_dbfs = max_threshold_dbfs
         self.dead_after_s = dead_after_s
+        # A quiet moment must not set a stop that ordinary talk trips, and a noisy one may still leave a shout clear above the room.
+        self.min_threshold_dbfs = min_threshold_dbfs
+        self.min_margin_db = margin_db if min_margin_db is None else min_margin_db
         self.threshold_dbfs: Optional[float] = None
         self.tripped = False
         self.reason: Optional[str] = None
@@ -65,8 +70,13 @@ class NoiseStop:
             raise ValueError("the microphone looks dead: digital silence is not a real room")
         base = levels[min(len(levels) - 1, int(math.ceil(self.percentile / 100.0 * len(levels))) - 1)]
         threshold = base + self.margin_db
+        if self.min_threshold_dbfs is not None:
+            threshold = max(threshold, self.min_threshold_dbfs)
         if threshold > self.max_threshold_dbfs:
-            raise ValueError(f"too noisy to be a useful stop: the threshold would be {threshold:.1f} dBFS (limit {self.max_threshold_dbfs})")
+            if base + self.min_margin_db > self.max_threshold_dbfs:
+                raise ValueError(f"too noisy to be a useful stop: the room reaches {base:.1f} dBFS, and the stop can be set no higher "
+                                 f"than {self.max_threshold_dbfs}")
+            threshold = self.max_threshold_dbfs
         self.threshold_dbfs = threshold
         self._last_chunk_at = float(now)
         self._loud_run = 0
