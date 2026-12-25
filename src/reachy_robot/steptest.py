@@ -179,7 +179,10 @@ def main() -> int:
     parser.add_argument("axis", choices=AXES)
     parser.add_argument("--profile", default="first_run", choices=("first_run", "padded"))
     parser.add_argument("--speed", type=float, help="degrees a second; the profile's own speed limit still applies")
+    parser.add_argument("--stop-level", type=float, help="the noise stop's threshold in dB below full scale, e.g. -4; higher needs a louder noise")
     args = parser.parse_args()
+    if args.stop_level is not None and not -30.0 <= args.stop_level <= -1.0:
+        parser.error("--stop-level is -30 to -1")
     if args.speed is not None and not 1.0 <= args.speed <= 20.0:
         parser.error("--speed is 1 to 20 degrees a second")
     profile = load_profile(ROOT / "limits" / "reachy_mini_wireless.json", args.profile)
@@ -223,14 +226,14 @@ def main() -> int:
                 send = body_sender(mini, joints)
             else:
                 send = MotorLink(mini, present).send
-            return _test(mini, args.axis, limits, initial, workspace, profile, send, log, args.speed)
+            return _test(mini, args.axis, limits, initial, workspace, profile, send, log, args.speed, args.stop_level)
         finally:
             if body_only:
                 mini.disable_motors()
                 print("motors off")
 
 
-def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None) -> int:
+def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None, stop_level=None) -> int:
     body_only = axis == "body"
     name = "body_yaw" if body_only else axis
 
@@ -238,7 +241,7 @@ def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None
         return math.degrees(read_present(mini).positions[name])
 
     governor = Governor(limits, profile.dt, profile.stale_after_s, initial, time.monotonic(), workspace)
-    ears = ears_for(mini, governor.trip)
+    ears = ears_for(mini, governor.trip, stop_level)
     print(f"calibrating: stay quiet ... threshold {ears.calibrate():.1f} dBFS")
     governor.step(time.monotonic())
     lo, hi = (math.degrees(v) for v in governor.usable(name))

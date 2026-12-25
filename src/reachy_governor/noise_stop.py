@@ -72,7 +72,7 @@ class NoiseStop:
         threshold = base + self.margin_db
         if self.min_threshold_dbfs is not None:
             threshold = max(threshold, self.min_threshold_dbfs)
-        if threshold > self.max_threshold_dbfs:
+        if threshold > self.max_threshold_dbfs:  # the room, or a floor set above the ceiling
             if base + self.min_margin_db > self.max_threshold_dbfs:
                 raise ValueError(f"too noisy to be a useful stop: the room reaches {base:.1f} dBFS, and the stop can be set no higher "
                                  f"than {self.max_threshold_dbfs}")

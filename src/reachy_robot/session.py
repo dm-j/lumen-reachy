@@ -26,8 +26,15 @@ def robot():
             mini.media.stop_recording()
 
 
-def ears_for(mini, on_trip) -> Ears:
+# Where the stop is set, in dB below full scale (operator, 2026-12-25: cars outside tripped it at -11, their own noise measured -2).
+STOP_FLOOR_DBFS, STOP_CEILING_DBFS = -6.0, -4.0
+
+
+def ears_for(mini, on_trip, level: float | None = None) -> Ears:
+    """`level` fixes the stop's threshold; without it the room decides, between the floor and the ceiling."""
     microphone = Buffered(mini.media.get_audio_sample)
     _readers.append(microphone)
+    floor, ceiling = (STOP_FLOOR_DBFS, STOP_CEILING_DBFS) if level is None else (level, level)
     # A quiet room reads about -90 dBFS through the array's noise suppression; a dead microphone reads about -180.
-    return Ears(microphone.take, NoiseStop(on_trip, min_noise_floor_dbfs=-120.0, min_threshold_dbfs=-20.0, max_threshold_dbfs=-8.0, min_margin_db=6.0), mini.media.get_input_audio_samplerate())
+    stop = NoiseStop(on_trip, min_noise_floor_dbfs=-120.0, min_threshold_dbfs=floor, max_threshold_dbfs=ceiling, min_margin_db=3.0)
+    return Ears(microphone.take, stop, mini.media.get_input_audio_samplerate())
