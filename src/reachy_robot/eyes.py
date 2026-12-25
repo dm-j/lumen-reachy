@@ -19,7 +19,7 @@ from reachy_bridge.eyes import Frame
 from reachy_world.geometry import Camera, PoseHistory
 from reachy_world.memory import Sighting
 
-CAMERA_DELAY_S = 0.08  # a frame handed over now was taken about this long ago; NOT MEASURED
+CAMERA_DELAY_S = 0.14  # from a frame being returned back to when it was seen: measured 2026-12-25 (tools/camera_fit.py)
 SMEAR_DEG = 1.5  # the head turning more than this in 50 ms: the picture is not to be trusted for "it is not there"
 STILL_S, STILL_DEG = 0.15, 0.7  # a picture that was asked for waits until the head has moved less than this for this long
 STILL_PATIENCE_S = 1.5  # then it is taken anyway and marked as smeared
@@ -123,11 +123,11 @@ class Eyes:
             elif not self._looking_around or now < self._next:
                 return False
         self._next = now + self.every
-        captured = now - self.delay_s
         try:
             jpeg = self.grab()
             if not jpeg:
                 raise ValueError("the camera gave no frame")
+            captured = self.clock() - self.delay_s  # counted from when the frame came back
         except Exception as e:  # the search notices that no picture comes
             self.failures += 1
             self.error = str(e)[:200]
