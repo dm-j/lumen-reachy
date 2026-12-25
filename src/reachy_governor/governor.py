@@ -104,6 +104,7 @@ class _Axis:
         self.vel = 0.0
         self.acc = 0.0
         self.guard_events = 0
+        self.braking = False
         self._set_limits(limits)
         if not (limits.lo <= pos <= limits.hi):
             raise ValueError("initial position is outside the axis limits")
@@ -120,8 +121,24 @@ class _Axis:
     def inner(self) -> tuple[float, float]:
         return self.limits.lo + self.margin, self.limits.hi - self.margin
 
+    def _brake(self) -> None:
+        """One tick of slowing down under the acceleration and jerk limits; never turns round. At rest, the target becomes where it is."""
+        lim, step = self.limits, self.limits.jmax * self.dt
+        if abs(self.vel) <= 4.0 * step * self.dt and abs(self.acc) <= step:  # within one jerk step of rest
+            self.vel = self.acc = 0.0
+            self.braking = False
+        else:
+            wanted = -math.copysign(min(lim.amax, math.sqrt(lim.jmax * abs(self.vel))), self.vel) if self.vel else 0.0
+            self.acc += _clamp(wanted - self.acc, -step, step)
+            self.vel += self.acc * self.dt
+            self.pos += self.vel * self.dt
+        self.target = self.pos
+
     def step(self) -> None:
-        self.pos, self.vel, self.acc = _advance(self.pos, self.vel, self.acc, self.target, self.limits, self.dt)
+        if self.braking:
+            self._brake()
+        else:
+            self.pos, self.vel, self.acc = _advance(self.pos, self.vel, self.acc, self.target, self.limits, self.dt)
         # Final guard. The design keeps these from ever engaging; if one does, it is counted and the tests fail.
         lim = self.limits
         if self.pos < lim.lo or self.pos > lim.hi:
@@ -176,6 +193,7 @@ class Governor:
         if clearance is not None and not all(n in self._axes for n in _HEAD):
             raise ValueError("a clearance table needs the head axes")
         self._brake_to = {n: a.pos for n, a in self._axes.items()}
+        self._head_braking = True  # the head targets are a braking path already checked (at rest counts)
         self.blocked = 0  # ticks on which a step was refused to stay clear of the body
         # Started closer than the margin (a resting posture): never go closer than that, until the margin has been regained.
         self._floor = self._margin
@@ -204,6 +222,10 @@ class Governor:
     def guard_events(self) -> int:
         return sum(a.guard_events for a in self._axes.values())
 
+    def usable(self, name: str) -> tuple[float, float]:
+        """The targets an axis can actually be given: its limits less the room it needs to stop."""
+        return self._axes[name].inner()
+
     # ---- commands ------------------------------------------------------------------------------------------------------------------
     def set_targets(self, targets: Mapping[str, float], now: float) -> bool:
         """Offer new targets for some or all axes. The whole update is refused (returns False, nothing changes) for an unknown axis or a
@@ -225,16 +247,23 @@ class Governor:
                 return False
         for name, v in wanted.items():
             self._axes[name].target = v
+            self._axes[name].braking = False
+        if any(n in wanted for n in _HEAD):
+            self._head_braking = False
         self._last_target = float(now)
         self._held = False
         return True
 
     def hold(self) -> None:
         """Controlled stop: every axis aims at where it is. It decelerates under the limits; it does not stop instantly."""
-        if self._held and self._clearance is not None:
-            return  # already braking along a path that was checked; re-aiming now would leave it
-        for a in self._axes.values():
-            a.target = _clamp(a.pos, *a.inner())
+        for name, a in self._axes.items():
+            if self._clearance is not None and self._head_braking and name in _HEAD:
+                continue  # already braking along a path that was checked; re-aiming now would leave it
+            if name == "body_yaw":
+                a.braking = True  # slow to rest wherever that is: aiming at a point would carry it past and swing it back
+            else:
+                a.target = _clamp(a.pos, *a.inner())  # the head's path is what the clearance check verified
+        self._head_braking = True
         self._held = True
 
     @property
@@ -314,7 +343,7 @@ class Governor:
 
     # ---- internals -----------------------------------------------------------------------------------------------------------------
     def _tick(self) -> None:
-        if self._clearance is None or self._held:
+        if self._clearance is None or self._head_braking:
             for a in self._axes.values():
                 a.step()
             return
@@ -327,8 +356,9 @@ class Governor:
             self._brake_to = {n: _clamp(a.pos, *a.inner()) for n, a in self._axes.items()}
             return
         self.blocked += 1
-        self._held = True
-        for n, a in self._axes.items():
+        self._head_braking = True
+        for n in _HEAD:  # only the head can hit the body; the other axes carry on
+            a = self._axes[n]
             a.pos, a.vel, a.acc = before[n]
             a.target = self._brake_to[n]  # the path checked when the last step was accepted
             a.step()

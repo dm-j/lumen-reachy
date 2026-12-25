@@ -2,8 +2,10 @@
 
 The file is DATA the operator confirms; this module only reads and converts it (degrees to radians). It supplies no numbers of its own.
 
-Frames and signs: `head_yaw`, `head_pitch`, `head_roll` are the head pose angles, and the antennas are the two antenna joint angles. The body is held at
-yaw 0 by whatever sends the commands, so head yaw is also the head-minus-body yaw. Check the signs and frames against the SDK before the first run.
+Frames and signs: `head_yaw` is RELATIVE TO THE BODY, `body_yaw` is the body's turn from the base, `head_pitch`, `head_roll` are the head pose angles, and
+the antennas are the two antenna joint angles. The SDK takes the head pose in the base frame: send yaw = body_yaw + head_yaw, with body_yaw alongside, and
+`automatic_body_yaw` OFF (it is on by default and would choose its own body angle). Governed this way the head cannot stray from the body however the two
+move. Check the signs and frames against the SDK before the first run.
 The workspace check (a tilt cone) looks at TARGETS only; the stopping margin and the profile's padding absorb braking overshoot (see tests/test_limits.py).
 """
 
@@ -17,7 +19,7 @@ from typing import Callable, Mapping
 
 from .governor import AxisLimits
 
-AXES = ("head_yaw", "head_pitch", "head_roll", "antenna_left", "antenna_right")  # body yaw and translation are held at neutral (see the limits file)
+AXES = ("head_yaw", "head_pitch", "head_roll", "body_yaw", "antenna_left", "antenna_right")  # translation is held at neutral (see the limits file)
 _AXIS_FIELDS = {"lo", "hi", "vmax", "amax", "jmax", "source"}
 _WORKSPACE_FIELDS = {"max_tilt"}
 

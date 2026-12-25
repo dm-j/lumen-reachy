@@ -28,14 +28,14 @@ Do **not** call `wake_up`, `set_target`, `goto`, any `move` or `motors` endpoint
 ## 3. First move (operator present; one step at a time)
 
 1. Power on with the head and antennas free to move, a hand on the power button, nothing within reach of the head.
-2. Run `tools/sim_run.py` style checks against the real daemon **only through the governor**, `first_run` profile, loopback, sign check first (5 degrees on one axis, ask the operator to confirm the direction and that the unit is right), then each axis, then the 20 s streaming run.
+2. Run `tools/sim_run.py` style checks against the real daemon **only through the governor**, `first_run` profile, loopback, sign check first (5 degrees on one axis, ask the operator to confirm the direction and that the unit is right), then each axis, then the 20 s streaming run. `automatic_body_yaw` OFF. The governor is given the clearance table. Before wide moves: approach a pose the table puts at 3 mm, slowly, and see how much room the real head has. The body turn is moved last, on its own, watching the cables.
 3. The noise stop must be calibrated and tested before any wide move: clap, see it stop and latch, `reset`, see it stay still.
 4. Only then `docs/step-test.md`: each step to the next limit is approved by a keypress; any hardware error stops the test.
 5. Results go into the limits file's evidence block as **measured**, and `padded` is accepted, tightened or loosened only by the operator.
 
 ## 4. What is ready in this repo today
 
-Governor and limits, noise stop, attention controller, wake engine, protocol core (`reachy_bridge`), simulator harness. **Not written yet:** the socket transport, the real-robot adapter
+Governor and limits, self-collision table, look-here planner, world memory, noise stop, attention controller, wake engine, protocol core (`reachy_bridge`), simulator harness. **Not written yet:** the socket transport, the real-robot adapter
 (daemon HTTP and the camera and mic), the detector, STT and TTS, the host channel adapter and the shim tools. Each needs something only the robot can tell us (section 2), which is the point of today.
 
 ## 5. Stop conditions for the whole day

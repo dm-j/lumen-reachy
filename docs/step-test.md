@@ -55,5 +55,5 @@ Every axis reaches 100 percent of `first_run` in both directions, at every step 
 temperatures stay flat, and the stop test passed three times. Then, and only then, the same approach with `padded`, ending the test there.
 
 ## What this does not prove
-That the numbers are right for another unit, that combined motion is safe (body yaw is not driven at all yet), that the robot survives a collision, or that the noise
+That the numbers are right for another unit, that combined motion is safe (this test does not turn the body; its limits are proposed and need their own step), that the robot survives a collision, or that the noise
 stop works in a noisy room. It checks that this robot, in this room, reaches the proposed limits without touching anything and stops when asked.

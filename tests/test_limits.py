@@ -43,7 +43,9 @@ def test_profiles_load_and_cover_exactly_the_governed_axes(name):
 
 def test_positions_are_padded_inside_the_documented_figures():
     p = prof("padded")
-    assert deg(p.limits["head_yaw"].hi) <= PADDING * DOC_HEAD_YAW_REL  # body held at 0: head yaw is the relative yaw
+    assert deg(p.limits["head_yaw"].hi) <= PADDING * DOC_HEAD_YAW_REL  # head_yaw is relative to the body
+    assert deg(p.limits["body_yaw"].hi) <= PADDING * 160.0
+    assert deg(p.limits["body_yaw"].hi + p.limits["head_yaw"].hi) <= PADDING * 180.0  # the documented head yaw, from the base
     for axis in ("head_pitch", "head_roll"):
         assert deg(p.limits[axis].hi) <= PADDING * DOC_PITCH_ROLL
     for axis, lim in p.limits.items():
@@ -122,8 +124,8 @@ def test_loader_is_strict(tmp_path):
         load_profile(LIMITS_FILE, "no-such-profile")
     with pytest.raises(ValueError):  # an axis without a source is refused: every number must say where it came from
         load_profile(_write_variant(tmp_path, lambda d: d["profiles"]["padded"]["axes"]["head_yaw"].update(source="  ")), "padded")
-    with pytest.raises(ValueError):  # an axis that is not governed (body yaw) is refused, not ignored
-        load_profile(_write_variant(tmp_path, lambda d: d["profiles"]["padded"]["axes"].update(body_yaw=d["profiles"]["padded"]["axes"]["head_yaw"])), "padded")
+    with pytest.raises(ValueError):  # an axis that is not governed (head translation) is refused, not ignored
+        load_profile(_write_variant(tmp_path, lambda d: d["profiles"]["padded"]["axes"].update(head_x=d["profiles"]["padded"]["axes"]["head_yaw"])), "padded")
     with pytest.raises(ValueError):  # a missing axis
         load_profile(_write_variant(tmp_path, lambda d: d["profiles"]["padded"]["axes"].pop("head_pitch")), "padded")
     with pytest.raises(ValueError):  # an unknown field

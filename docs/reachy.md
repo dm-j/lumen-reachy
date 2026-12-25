@@ -68,9 +68,10 @@ the first run uses about half the limits, with a hand near the power.
     chosen, near what Pollen's own app commands (move_head: about 75 deg/s and 2400 deg/s^3 peak; the daemon's tracker caps at about 90 deg/s), and marked as chosen in the file.
   * **The stopping margin is a real cost.** A fast axis with a short range loses most of it (pitch at +-34 and 60 deg/s left +-13 usable). Short-range axes are therefore slow
     (30 deg/s); with the file's numbers 60 to 89 percent of each range is usable.
-  * **Body yaw is not a governed axis yet; the body is held at 0.** Measured on this governor: head yaw and body yaw, with different dynamics, pass through poses outside the
-    head-minus-body limit on the way to a legal end pose (66.8 degrees seen against the documented 65), because a check on the target cannot see the path. Using the body
-    needs time-synchronised axes first. Until then head yaw is limited to +-50 degrees, so a person further round than that is not followed.
+  * **Body yaw is governed (2026-12-24; limits proposed, not accepted).** The `head_yaw` axis is the head's turn relative to the body, so the two can move at different
+    speeds without the head leaving its allowed turn; the SDK is sent body + relative as the head's yaw, with `automatic_body_yaw` off.
+  * **The head is kept clear of the body** by a clearance table made from Pollen's collision shapes and a braking-path check in the governor (3 mm margin). Model only:
+    antennas, head translation and the real robot's tolerances are not covered.
   * **Probe of the stock IK (SDK 1.16.0) and a simulator run (2026-12-23).** The analytical IK does not clamp pitch or roll at 40 degrees (joints keep changing at 45 and 50) and
     returns NaN at 60 degrees pitch, so whatever sends joints to motors must reject non-finite output. Past 65 degrees relative yaw the Stewart joints stop changing and the body
     starts turning. The sleep pose has the antennas at about +-175 degrees and the head pitched 23 degrees, so the bridge must run `wake_up` first (the governor refuses an

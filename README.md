@@ -17,7 +17,7 @@ Pure Python, no dependencies, no clock of its own, no hardware access. It is the
 * An optional combined-workspace check scales a target back toward the current pose (the head's axes are coupled; the real check needs the robot's kinematics and is not written yet).
 
 ```
-python -m pytest        # 180 tests, including adversarial fuzzing of every hard limit on the real profiles, the latching stop and the noise detector
+python -m pytest        # 194 tests, including adversarial fuzzing of every hard limit on the real profiles, the latching stop and the noise detector
 ```
 
 ### Attention (`src/reachy_attention`)
@@ -26,7 +26,12 @@ Deterministic controller for where the robot looks: the operator's weighted poin
 ### Self-collision (`src/reachy_governor/clearance.py`)
 Give the governor a `Clearance` table and it only takes a step from which it could still brake without the head coming within `margin_m` (3 mm) of the upper body. The table (`limits/reachy_mini_head_body.clr`, built by `tools/build_clearance.py` from Pollen's collision shapes) covers head orientation relative to the body. In the model, the 106 official emotion and dance animations replayed through it (rotation only) never come closer than 4.3 mm; without it 11 overlap.
 
-**Not covered or not proven:** the antennas; head translation (held at neutral; the table is wrong if it is used); the body turning (held at 0); the real robot, whose printed parts and joint play differ from the model; the sleep posture, which the model shows 9 mm inside the body; the cost on the Pi (0.4 ms median, 1.7 ms p99 per 10 ms tick on a desktop CPU, unmeasured on a CM4).
+**Not covered or not proven:** the antennas; head translation (held at neutral; the table is wrong if it is used); the body turning under its own power (it does not change clearance, but its motor, cables and weight are untested); the real robot, whose printed parts and joint play differ from the model; the sleep posture, which the model shows 9 mm inside the body; the cost on the Pi (0.4 ms median, 1.7 ms p99 per 10 ms tick on a desktop CPU, unmeasured on a CM4).
+
+### Look here (`src/reachy_governor/aim.py`)
+`LookHere` turns a bearing into a safe posture (turns under 20 degrees are the head's alone, larger ones go to the body), drives the governor there, takes one detour (level, turn, tip) if the direct way is blocked, and reports `centred`, `in_view`, `out_of_reach` or `stopped`. Not yet connected to the bridge.
+
+A noise stop or hold slows the body to rest without swinging back; with the proposed dynamics it can coast up to about 14 degrees first.
 
 ### World memory (`src/reachy_world`)
 A pixel and the head pose at capture give a bearing from the base (`geometry.py`, with Pollen's calibration for the Wireless camera); `memory.py` keeps what was seen in which direction. Out of view, belief only fades with age (a chair over hours, a person over seconds); in view and repeatedly not found, it drops. A remembered bearing only has to bring the thing into view: the live picture takes over from there. Direction only, no distance, so "gone" and "hidden" look the same; it does not yet notice the robot being moved; the half-lives and gates are chosen, not tuned. Not yet connected to the bridge or a detector.
@@ -35,7 +40,7 @@ A pixel and the head pose at capture give a bearing from the base (`geometry.py`
 `Governor.trip(reason)` (any thread) latches a controlled stop; `NoiseStop` (`noise_stop.py`) trips it on a loud noise and fails closed on a dead microphone. The plan for the first real movement is `docs/step-test.md`. Nothing here is connected to a robot.
 
 ### Limits (`limits/reachy_mini_wireless.json`)
-Proposed limits derived from Pollen's docs and code, with a source for every number (loaded by `reachy_governor.limits`). Profiles: `padded` and `first_run`. **Not measured on the operator's robot.** Body yaw is held at 0 and is not governed yet (see `docs/reachy.md`, S10). The antenna range and all accelerations and jerks are chosen, not documented.
+Proposed limits derived from Pollen's docs and code, with a source for every number (loaded by `reachy_governor.limits`). Profiles: `padded` and `first_run`. **Not measured on the operator's robot.** **The body-turn limits are proposed and not yet accepted by the operator.** `head_yaw` is relative to the body, and `automatic_body_yaw` must be off. The antenna range and all accelerations and jerks are chosen, not documented.
 
 ### What is NOT proven yet
 * The test limits are synthetic; the real file is proposed, not measured. Nothing has run against the daemon's simulator (`--sim`) or the robot.
