@@ -54,6 +54,24 @@ def steps_for(axis: str, lo: float, hi: float, start: float = 0.0) -> list[float
     return out
 
 
+class Deaf:
+    """No noise stop (operator, 2026-12-25: not one collision within the limits). Ctrl-C and the power button remain."""
+
+    deaf = True
+    level_dbfs = float("nan")
+
+    class stop:  # noqa: N801 - what `Ears.stop` offers after a stop
+        @staticmethod
+        def reset() -> None:
+            pass
+
+    def pump(self, now: float) -> None:
+        pass
+
+    def flush(self, now: float) -> None:
+        pass
+
+
 class NotArmed(RuntimeError):
     pass
 
@@ -135,7 +153,10 @@ class Runner:
         return True
 
     def arm(self, timeout_s: float = 60.0) -> None:
-        """The stop proves itself before anything moves."""
+        """The stop proves itself before anything moves. Without a noise stop there is nothing to prove."""
+        if getattr(self.ears, "deaf", False):
+            self.armed = True
+            return
         for _ in range(int(SETTLE_S / self.governor.dt)):
             self.ears.flush(self.clock())  # whatever was said or typed before now does not arm anything
             self.sleep(self.governor.dt)
@@ -228,6 +249,7 @@ def main() -> int:
     parser.add_argument("--profile", default="first_run", choices=("first_run", "padded", "fast"))
     parser.add_argument("--speed", type=float, help="degrees a second; the profile's own speed limit still applies")
     parser.add_argument("--no-correct", action="store_true", help="head: no nudge past the goal, to measure the motors by themselves")
+    parser.add_argument("--noise-stop", action="store_true", help="listen for a loud noise to stop, and ask for one before moving")
     parser.add_argument("--stop-level", type=float, help="the noise stop's threshold in dB below full scale, e.g. -4; higher needs a louder noise")
     args = parser.parse_args()
     if args.stop_level is not None and not -30.0 <= args.stop_level <= -1.0:
@@ -272,7 +294,7 @@ def main() -> int:
                     if args.axis.startswith("head") and not args.no_correct:
                         head_trim = (PoseTrim(PoseTrim.HEAD, profile.limits, table), lambda: read_present(mini).positions)
                     return _test(mini, args.axis, profile.limits, present.positions, profile.workspace_ok, profile, send, log,
-                                 args.speed, args.stop_level, table, head_trim)
+                                 args.speed, args.stop_level, table, head_trim, args.noise_stop)
 
             return with_head_awake(mini, input, print, run, awake=mode == "enabled")
         # Only the body moves, so only the body has to be inside its limits; the head lies where it lies.
@@ -290,13 +312,14 @@ def main() -> int:
                 return 2
             joints = list(mini.get_current_joint_positions()[0])  # after switching on: what the motors are now holding
             initial = {"body_yaw": float(joints[0])}
-            return _test(mini, args.axis, limits, initial, None, profile, body_sender(mini, joints), log, args.speed, args.stop_level)
+            return _test(mini, args.axis, limits, initial, None, profile, body_sender(mini, joints), log, args.speed, args.stop_level,
+                         noise_stop=args.noise_stop)
         finally:
             mini.disable_motors()
             print("motors off")
 
 
-def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None, stop_level=None, clearance=None, head_trim=None) -> int:
+def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None, stop_level=None, clearance=None, head_trim=None, noise_stop=False) -> int:
     body_only = axis == "body"
     name = "body_yaw" if body_only else axis
 
@@ -304,8 +327,12 @@ def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None
         return math.degrees(read_present(mini).positions[name])
 
     governor = Governor(limits, profile.dt, profile.stale_after_s, initial, time.monotonic(), workspace, clearance)
-    ears = ears_for(mini, governor.trip, stop_level)
-    print(f"calibrating: stay quiet ... threshold {ears.calibrate():.1f} dBFS")
+    if noise_stop:
+        ears = ears_for(mini, governor.trip, stop_level)
+        print(f"calibrating: stay quiet ... threshold {ears.calibrate():.1f} dBFS")
+    else:
+        ears = Deaf()
+        print("no noise stop: Ctrl-C stops (the head stays held), the power button is the emergency stop")
     governor.step(time.monotonic())
     lo, hi = (math.degrees(v) for v in governor.usable(name))
     with open(log, "w", newline="") as f:

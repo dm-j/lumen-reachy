@@ -16,6 +16,10 @@ are, each holding exactly where it is; only the body is then told to move, by it
 20 degrees/s (slower, it sticks and jumps; `--speed` changes it: up to 30 with `first_run`, 60 with `--profile padded`, 80 with `--profile fast`; step up 20, 40, 60, 80, stopping it by noise once at each). At rest the command is nudged up to 10 degrees past the goal until the robot reports it has arrived. If the robot does not follow, the test stops and says so. The same arming by noise, keypress per step and noise to stop apply. The motors are switched off at the end. Watch for a snagged cable or something on
 the desk, and whether the resting head stays put as it turns.
 
+**The noise stop is off in the tests** (operator, 2026-12-25, after body and head runs within the limits without a collision): no calibration,
+no arming noise. `--noise-stop` brings both back. Ctrl-C and the power button remain. The sections below about the noise describe that option.
+The running bridge keeps its noise stop.
+
 ## Before anything moves (all must be true)
 1. Closing the daemon to loopback only (S1, S2) is **deferred** by the operator (2026-12-25): still developing, from any machine on the tailnet.
 2. Profile is **`first_run`** (positions x0.75, dynamics x0.5 of padded). `padded` is used only after `first_run` has passed, and nothing goes beyond `padded`.
