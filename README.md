@@ -17,11 +17,16 @@ Pure Python, no dependencies, no clock of its own, no hardware access. It is the
 * An optional combined-workspace check scales a target back toward the current pose (the head's axes are coupled; the real check needs the robot's kinematics and is not written yet).
 
 ```
-python -m pytest        # 165 tests, including adversarial fuzzing of every hard limit on the real profiles, the latching stop and the noise detector
+python -m pytest        # 180 tests, including adversarial fuzzing of every hard limit on the real profiles, the latching stop and the noise detector
 ```
 
 ### Attention (`src/reachy_attention`)
 Deterministic controller for where the robot looks: the operator's weighted point list (centre fixed at index 0, a picked corner moves to the end, odds 57.7 / 23.9 / 18.4 percent), a primary anchor (a person, with hysteresis), Lumen's one-shot transient `look at` (turn, settle, capture, return), an idle object cycle, and a halt that overrides everything. It outputs a point in the camera frame; the servo and the governor are elsewhere. Seedable, with a caller-supplied clock.
+
+### Self-collision (`src/reachy_governor/clearance.py`)
+Give the governor a `Clearance` table and it only takes a step from which it could still brake without the head coming within `margin_m` (3 mm) of the upper body. The table (`limits/reachy_mini_head_body.clr`, built by `tools/build_clearance.py` from Pollen's collision shapes) covers head orientation relative to the body. In the model, the 106 official emotion and dance animations replayed through it (rotation only) never come closer than 4.3 mm; without it 11 overlap.
+
+**Not covered or not proven:** the antennas; head translation (held at neutral; the table is wrong if it is used); the body turning (held at 0); the real robot, whose printed parts and joint play differ from the model; the sleep posture, which the model shows 9 mm inside the body; the cost on the Pi (0.4 ms median, 1.7 ms p99 per 10 ms tick on a desktop CPU, unmeasured on a CM4).
 
 ### World memory (`src/reachy_world`)
 A pixel and the head pose at capture give a bearing from the base (`geometry.py`, with Pollen's calibration for the Wireless camera); `memory.py` keeps what was seen in which direction. Out of view, belief only fades with age (a chair over hours, a person over seconds); in view and repeatedly not found, it drops. A remembered bearing only has to bring the thing into view: the live picture takes over from there. Direction only, no distance, so "gone" and "hidden" look the same; it does not yet notice the robot being moved; the half-lives and gates are chosen, not tuned. Not yet connected to the bridge or a detector.

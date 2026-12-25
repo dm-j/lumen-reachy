@@ -134,6 +134,10 @@ class _Axis:
             self.vel = _clamp(self.vel, -lim.vmax, lim.vmax)
 
 
+_HEAD = ("head_yaw", "head_pitch", "head_roll")
+_SETTLE_M = 0.00025  # the braking simulation calls it rest while the last fraction of a degree is still to go
+
+
 class Governor:
     """Owns every axis. Callers set targets; `step(now)` moves the output toward them under all limits and returns the pose to send to the motors."""
 
@@ -145,6 +149,8 @@ class Governor:
         initial: Mapping[str, float],
         now: float,
         workspace_ok: Optional[Callable[[Mapping[str, float]], bool]] = None,
+        clearance: Optional["Clearance"] = None,
+        margin_m: float = 0.003,
     ) -> None:
         if not limits:
             raise ValueError("no axes: limits are required (there are no defaults)")
@@ -164,6 +170,19 @@ class Governor:
         self._last_target = float(now)
         self._held = True  # until a first valid target arrives the robot holds
         self.rejected = 0
+        # Self-collision. Invariant: from every state the governor lets the axes reach, braking to `_brake_to` stays clear.
+        self._clearance = clearance
+        self._margin = float(margin_m)
+        if clearance is not None and not all(n in self._axes for n in _HEAD):
+            raise ValueError("a clearance table needs the head axes")
+        self._brake_to = {n: a.pos for n, a in self._axes.items()}
+        self.blocked = 0  # ticks on which a step was refused to stay clear of the body
+        # Started closer than the margin (a resting posture): never go closer than that, until the margin has been regained.
+        self._floor = self._margin
+        if clearance is not None:
+            start = clearance(*(self._axes[n].pos for n in _HEAD))
+            if start < self._margin:
+                self._floor = start - 0.0005
         self._trip_lock = threading.Lock()
         self._trip_reason: Optional[str] = None
         self._trip_applied = False
@@ -212,6 +231,8 @@ class Governor:
 
     def hold(self) -> None:
         """Controlled stop: every axis aims at where it is. It decelerates under the limits; it does not stop instantly."""
+        if self._held and self._clearance is not None:
+            return  # already braking along a path that was checked; re-aiming now would leave it
         for a in self._axes.values():
             a.target = _clamp(a.pos, *a.inner())
         self._held = True
@@ -248,6 +269,8 @@ class Governor:
     def tighten(self, name: str, new: AxisLimits) -> None:
         """Narrow an axis's limits. Widening is refused: nothing outside can loosen what the robot protects."""
         axis = self._axes[name]
+        if self._clearance is not None and any(a.vel or a.acc for a in self._axes.values() if abs(a.vel) > 1e-3 or abs(a.acc) > 1e-2):
+            raise ValueError("new limits change the braking path: hold() and let it settle first")
         if not new.within(axis.limits):
             raise ValueError("limits may only be tightened")
         lo_in = new.lo + _stopping_margin(new, axis.dt)
@@ -283,14 +306,59 @@ class Governor:
         if not self._held and (now - self._last_target) > self.stale_after_s:
             self.hold()
         for _ in range(max(n, 0) if n else 0):
-            for a in self._axes.values():
-                a.step()
+            self._tick()
             if self._workspace_ok is not None and not self._workspace_ok(self.positions):
                 # The axes are individually fine but together leave the workspace: stop where we are, do not jump back.
                 self.hold()
         return self.positions
 
     # ---- internals -----------------------------------------------------------------------------------------------------------------
+    def _tick(self) -> None:
+        if self._clearance is None or self._held:
+            for a in self._axes.values():
+                a.step()
+            return
+        before = {n: (a.pos, a.vel, a.acc) for n, a in self._axes.items()}
+        if self._floor < self._margin and self._clearance(*(before[n][0] for n in _HEAD)) >= self._margin:
+            self._floor = self._margin
+        for a in self._axes.values():
+            a.step()
+        if self._can_stop(self._floor):
+            self._brake_to = {n: _clamp(a.pos, *a.inner()) for n, a in self._axes.items()}
+            return
+        self.blocked += 1
+        self._held = True
+        for n, a in self._axes.items():
+            a.pos, a.vel, a.acc = before[n]
+            a.target = self._brake_to[n]  # the path checked when the last step was accepted
+            a.step()
+
+    def _can_stop(self, floor: float) -> bool:
+        """Would braking from here stay at least `floor` from the body all the way to rest?"""
+        assert self._clearance is not None
+        floor += _SETTLE_M
+        axes = [self._axes[n] for n in _HEAD]
+        state = [(a.pos, a.vel, a.acc) for a in axes]
+        targets = [_clamp(a.pos, *a.inner()) for a in axes]
+        budget = 0.0  # radians that may still be turned before the distance has to be looked up again
+        for _ in range(int(5.0 / self.dt)):
+            if budget <= 0.0:
+                d = self._clearance(*(s[0] for s in state))
+                if d < floor - 1e-12:
+                    return False
+                budget = (d - floor) / self._clearance.slope
+            turned = 0.0
+            resting = True
+            for i, a in enumerate(axes):
+                pos, vel, acc = _advance(*state[i], targets[i], a.limits, self.dt)
+                turned += abs(pos - state[i][0])
+                state[i] = (pos, vel, acc)
+                resting = resting and abs(vel) < 2e-3 and abs(pos - targets[i]) < 1e-3
+            budget -= turned
+            if resting:
+                return budget >= -1e-12 or self._clearance(*(s[0] for s in state)) >= floor - 1e-12
+        return False
+
     def _into_workspace(self, wanted: dict[str, float]) -> Optional[dict[str, float]]:
         assert self._workspace_ok is not None
         merged = {n: a.target for n, a in self._axes.items()}
