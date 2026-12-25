@@ -50,9 +50,9 @@
           "lo": -112,
           "hi": 112,
           "vmax": 60,
-          "amax": 240,
-          "jmax": 1800,
-          "source": "D1/E1 body +-160; 112 keeps body + relative head (112 + 50) inside 90 percent of the documented head +-180. Dynamics below U1 peaks: raised 2026-12-25 by the operator to 60 deg/s (from 20) after the first body run, where slow moves fought friction and stopped short. Acceleration and jerk raised with it, above U1's peaks, so that stopping room does not eat the range. The body carries the whole head: confirm on the robot."
+          "amax": 300,
+          "jmax": 2400,
+          "source": "D1/E1 body +-160; 112 keeps body + relative head (112 + 50) inside 90 percent of the documented head +-180. Dynamics below U1 peaks: raised 2026-12-25 by the operator to 60 deg/s (from 20) after the first body run, where slow moves fought friction and stopped short. Acceleration and jerk raised with it, above U1's peaks, so that stopping room does not eat the range. Then 240/1800 to 300/2400, after the operator saw it on the robot in the step test. The body carries the whole head: confirm on the robot."
         },
         "antenna_left": {
           "lo": -45,
