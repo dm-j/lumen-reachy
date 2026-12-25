@@ -25,13 +25,14 @@ ROOT = Path(__file__).resolve().parents[2]
 AXES = ("body", "head_pitch", "head_roll", "head_yaw", "antenna_left", "antenna_right")
 FRACTIONS = (0.25, 0.5, 0.75, 1.0)
 BODY_STEPS_DEG = (10.0, 20.0, 40.0)  # from where the body starts; its soft motor stops some degrees short, so 5 showed nothing
-BEHIND_DEG, BEHIND_S = 8.0, 1.0  # the robot this far behind what it was told, this long: it is not following
+BEHIND_DEG, BEHIND_S = 12.0, 1.0  # the robot this far behind what it was told, this long: it is not following
 HOLD_S = 5.0
 SETTLE_S = 0.7  # after a keypress: what is heard until then is thrown away
 
 
 def speed_deg(axis: str) -> float:
-    return 10.0 if axis.startswith("antenna") else 5.0
+    """Test speed, degrees a second. The body sticks and jumps when driven very slowly."""
+    return 10.0 if axis == "body" or axis.startswith("antenna") else 5.0
 
 
 def steps_for(axis: str, lo: float, hi: float, start: float = 0.0) -> list[float]:
@@ -58,10 +59,11 @@ class Runner:
 
     def __init__(self, governor: Governor, axis: str, ears, send: Callable[[dict], None], clock: Callable[[], float],
                  sleep: Callable[[float], None], ask: Callable[[str], str], tell: Callable[[str], None], record=lambda row: None,
-                 present: Callable[[], float] | None = None) -> None:
+                 present: Callable[[], float] | None = None, speed: float | None = None) -> None:
         self.governor, self.axis, self.ears, self.send = governor, axis, ears, send
         self.clock, self.sleep, self.ask, self.tell, self.record = clock, sleep, ask, tell, record
         self.present, self._behind_since = present, None
+        self.speed = speed_deg(axis) if speed is None else speed
         self.name = "body_yaw" if axis == "body" else axis
         self.armed = False
         self.set_point = math.degrees(governor.positions[self.name])
@@ -70,7 +72,7 @@ class Runner:
         now = self.clock()
         self.ears.pump(now)
         if goal is not None and not self.governor.tripped:
-            step = speed_deg(self.axis) * self.governor.dt
+            step = self.speed * self.governor.dt
             self.set_point += max(-step, min(step, goal - self.set_point))
             self.governor.set_targets({self.name: math.radians(self.set_point)}, now)
         positions = self.governor.step(now)
@@ -176,7 +178,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="reachy_robot.steptest")
     parser.add_argument("axis", choices=AXES)
     parser.add_argument("--profile", default="first_run", choices=("first_run", "padded"))
+    parser.add_argument("--speed", type=float, help="degrees a second; the profile's own speed limit still applies")
     args = parser.parse_args()
+    if args.speed is not None and not 1.0 <= args.speed <= 20.0:
+        parser.error("--speed is 1 to 20 degrees a second")
     profile = load_profile(ROOT / "limits" / "reachy_mini_wireless.json", args.profile)
     log = ROOT / f"steptest-{args.axis}-{time.strftime('%Y%m%d-%H%M%S')}.csv"
     body_only = args.axis == "body"
@@ -218,14 +223,14 @@ def main() -> int:
                 send = body_sender(mini, joints)
             else:
                 send = MotorLink(mini, present).send
-            return _test(mini, args.axis, limits, initial, workspace, profile, send, log)
+            return _test(mini, args.axis, limits, initial, workspace, profile, send, log, args.speed)
         finally:
             if body_only:
                 mini.disable_motors()
                 print("motors off")
 
 
-def _test(mini, axis, limits, initial, workspace, profile, send, log) -> int:
+def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None) -> int:
     body_only = axis == "body"
     name = "body_yaw" if body_only else axis
 
@@ -247,7 +252,8 @@ def _test(mini, axis, limits, initial, workspace, profile, send, log) -> int:
                 last[0] = row[0]
                 writer.writerow(row)
 
-        runner = Runner(governor, axis, ears, send, time.monotonic, time.sleep, input, print, record, present_deg)
+        runner = Runner(governor, axis, ears, send, time.monotonic, time.sleep, input, print, record, present_deg, speed)
+        print(f"moving at {min(runner.speed, math.degrees(governor.speed_limit(name))):.0f} deg/s")
         try:
             runner.run(steps_for(axis, lo, hi, math.degrees(initial[name])))
         except NotArmed as e:

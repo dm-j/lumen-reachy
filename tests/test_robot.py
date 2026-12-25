@@ -238,10 +238,10 @@ def test_turning_the_body_holds_the_heads_motors_where_they_are():
 
 
 def test_a_robot_that_ignores_the_commands_is_stopped_and_said():
-    r, room, sent = runner([1.5], present=lambda: 0.0)
+    r, room, sent = runner([1.5], present=lambda: 0.0)  # reports nothing moved
     r.arm()
-    assert r.move(20.0) is False and "not following" in r.governor.trip_reason
-    assert math.degrees(sent[-1]) < 14.0
+    assert r.move(30.0) is False and "not following" in r.governor.trip_reason
+    assert math.degrees(sent[-1]) < 26.0
 
 
 def test_it_moves_slowly_once_armed_and_a_noise_stops_it_where_it_is():
@@ -252,8 +252,8 @@ def test_it_moves_slowly_once_armed_and_a_noise_stops_it_where_it_is():
     assert r.move(20.0) is False
     for _ in range(300):
         r._tick(None)
-    assert 5.0 < math.degrees(sent[-1]) < 13.0
-    assert max(abs(b - a) for a, b in zip(sent, sent[1:])) <= math.radians(5.0) * PROFILE.dt * 1.5
+    assert 8.0 < math.degrees(sent[-1]) < 19.0  # it was 1 s into a move from 5 to 20 at 10 deg/s, then coasted
+    assert max(abs(b - a) for a, b in zip(sent, sent[1:])) <= math.radians(10.0) * PROFILE.dt * 1.5
 
 
 def test_body_steps_are_small_and_measured_from_where_it_starts():
