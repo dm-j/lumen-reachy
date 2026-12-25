@@ -15,7 +15,7 @@ from reachy_governor.aim import sdk_command
 from reachy_governor.limits import Profile
 from reachy_world.geometry import head_rotation
 
-MAX_TRANSLATION_M = 0.006  # the head is held at neutral; starting further off would jump to it
+MAX_TRANSLATION_M = 0.010  # the soft motors rest about 6 mm off after waking (seen 2026-12-25); the first command closes the gap
 CHANGE_RAD = 1e-4
 DIVERGE_RAD = math.radians(30.0)  # commanded and present this far apart...
 DIVERGE_S = 0.6  # ...for this long: something is in the way, or something else is driving

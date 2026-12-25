@@ -20,12 +20,13 @@ from reachy_governor.governor import Governor
 from reachy_governor.limits import load_profile
 
 from .movelog import MoveLog
-from .link import MotorLink, Trim, check_start, daemon_status, motor_problem, read_present
+from .link import MotorLink, NotReady, Trim, check_start, daemon_status, motor_problem, read_present
 from .session import ears_for, robot
 
 ROOT = Path(__file__).resolve().parents[2]
 AXES = ("body", "head_pitch", "head_roll", "head_yaw", "antenna_left", "antenna_right")
 FRACTIONS = (0.25, 0.5, 0.75, 1.0)
+HEAD_FRACTIONS = FRACTIONS[:3]  # not the limit itself: the head rests millimetres off centre, which the collision table does not know
 BODY_STEPS_DEG = (10.0, 20.0, 40.0)  # from where the body starts; its soft motor stops some degrees short, so 5 showed nothing
 BEHIND_DEG, BEHIND_S = 12.0, 1.0  # the robot this far behind what it was told, this long: it is not following
 BEHIND_PER_SPEED = 0.4  # ...plus this much per degree a second: the soft motors lag more the faster they go
@@ -49,7 +50,7 @@ def steps_for(axis: str, lo: float, hi: float, start: float = 0.0) -> list[float
             sign = 1.0 if end >= start else -1.0
             out += [start + sign * d for d in BODY_STEPS_DEG if d <= abs(end - start)] + [start]
         else:
-            out += [end * f for f in FRACTIONS] + [0.0]
+            out += [end * f for f in (HEAD_FRACTIONS if axis.startswith("head") else FRACTIONS)] + [0.0]
     return out
 
 
@@ -188,15 +189,19 @@ def body_sender(mini, joints) -> Callable[[dict], None]:
     return send
 
 
-def with_head_awake(mini, ask: Callable[[str], str], tell: Callable[[str], None], run: Callable[[], int]) -> int:
+def with_head_awake(mini, ask: Callable[[str], str], tell: Callable[[str], None], run: Callable[[], int], awake: bool = False) -> int:
     """Wake the head with Pollen's own move, run, and put it back to sleep. Switching the motors off anywhere else would drop it."""
-    tell("The head will WAKE with Pollen's own move (our collision filter does not cover it): it lifts to neutral, turns the body to face")
-    tell("forward, makes a sound and tilts once. Afterwards it goes back to sleep the same way.")
+    if awake:
+        tell("The motors are already on: carrying on from where the head is, with no wake-up move.")
+    else:
+        tell("The head will WAKE with Pollen's own move (our collision filter does not cover it): it lifts to neutral, turns the body to face")
+        tell("forward, makes a sound and tilts once. Afterwards it goes back to sleep the same way.")
     if ask("Hand by the power button, space clear around the robot, cables slack? type yes: ").strip().lower() != "yes":
         return 1
-    mini.enable_motors()
     try:
-        mini.wake_up()
+        if not awake:
+            mini.enable_motors()
+            mini.wake_up()
         code = run()
     except BaseException:
         tell("Stopped unexpectedly: the motors are left on, holding the head. Support it before switching them off.")
@@ -227,8 +232,9 @@ def main() -> int:
     with robot() as mini:
         time.sleep(1.0)
         status = daemon_status()
-        if status.get("state") != "running" or (status.get("backend_status") or {}).get("motor_control_mode") != "disabled":
-            print("start with all motors off and the daemon running", file=sys.stderr)
+        mode = (status.get("backend_status") or {}).get("motor_control_mode")
+        if status.get("state") != "running" or mode not in (("disabled",) if body_only else ("disabled", "enabled")):
+            print("start with the daemon running, and for the body all motors off", file=sys.stderr)
             return 2
         if not body_only:
             def run() -> int:
@@ -238,7 +244,11 @@ def main() -> int:
                     print("not starting:", problem, file=sys.stderr)
                     return 2
                 present = read_present(mini)
-                check_start(present, profile)
+                try:
+                    check_start(present, profile)
+                except NotReady as e:
+                    print("not starting:", e)
+                    return 2
                 link = MotorLink(mini, present)
                 logs = ROOT / "logs"
                 logs.mkdir(exist_ok=True)
@@ -253,7 +263,7 @@ def main() -> int:
                     return _test(mini, args.axis, profile.limits, present.positions, profile.workspace_ok, profile, send, log,
                                  args.speed, args.stop_level, table)
 
-            return with_head_awake(mini, input, print, run)
+            return with_head_awake(mini, input, print, run, awake=mode == "enabled")
         # Only the body moves, so only the body has to be inside its limits; the head lies where it lies.
         limits = {"body_yaw": profile.limits["body_yaw"]}
         initial = {"body_yaw": read_present(mini).positions["body_yaw"]}
