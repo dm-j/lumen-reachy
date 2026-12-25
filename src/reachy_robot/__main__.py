@@ -25,7 +25,7 @@ from reachy_world.geometry import Camera, head_rotation
 from .body import HardwareBody
 from .eyes import Detector, Eyes
 from .movelog import MoveLog
-from .link import MotorLink, Trim, check_start, daemon_status, motor_problem, read_present
+from .link import MotorLink, PoseTrim, check_start, daemon_status, motor_problem, read_present
 from .session import ears_for, robot
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -80,7 +80,7 @@ def main() -> int:
         def before(now: float) -> None:
             ears.pump(now)
 
-        trim = Trim()
+        trim = PoseTrim(PoseTrim.HEAD + ("body_yaw",), profile.limits, Clearance(ROOT / "limits" / "reachy_mini_head_body.clr"))
 
         (ROOT / "logs").mkdir(exist_ok=True)
         moves = open(ROOT / "logs" / f"moves-{time.strftime('%Y%m%d-%H%M%S')}.csv", "w", newline="")
@@ -89,9 +89,9 @@ def main() -> int:
         def after(now: float, positions: dict) -> None:
             here = read_present(mini).positions
             eyes.moved_to(now, head_of(here))  # where it IS: the motors stop short of what they are told
-            resting = abs(governor.velocities["body_yaw"]) < math.radians(0.5)
-            extra = trim.update(now, positions["body_yaw"], here["body_yaw"], resting, governor.tripped)
-            sent = {**positions, "body_yaw": positions["body_yaw"] + extra}
+            resting = all(abs(governor.velocities[n]) < math.radians(0.5) for n in trim.trims)
+            trim.update(now, positions, here, resting, governor.tripped)
+            sent = trim.apply(positions)
             link.send(sent)
             movelog.record(now, sent, here)
             apart = link.diverged(now)

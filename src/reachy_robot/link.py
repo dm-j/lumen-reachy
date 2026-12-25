@@ -22,6 +22,7 @@ DIVERGE_S = 0.6  # ...for this long: something is in the way, or something else 
 
 
 TRIM_MAX_RAD = math.radians(10.0)
+HEAD_TRIM_MAX_RAD = math.radians(8.0)  # seen short by up to 6 degrees (2026-12-25)
 TRIM_RATE_RAD_S = math.radians(10.0)
 TRIM_GAIN = 4.0  # the nudge slows as it gets close: rate = gain x shortfall, up to the rate above
 TRIM_DEADBAND_RAD = math.radians(0.5)
@@ -34,8 +35,9 @@ class Trim:
     While a move is in progress the addition is let go again (it was for the other place). `frozen` (stopped): it does not change.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, limit: float = TRIM_MAX_RAD) -> None:
         self.value = 0.0
+        self.limit = limit
         self._then: Optional[float] = None
 
     def update(self, now: float, goal: float, present: float, resting: bool, frozen: bool = False) -> float:
@@ -49,8 +51,33 @@ class Trim:
         short = _wrap(goal - present)
         if abs(short) > TRIM_DEADBAND_RAD:
             rate = max(-TRIM_RATE_RAD_S, min(TRIM_RATE_RAD_S, TRIM_GAIN * short))
-            self.value = max(-TRIM_MAX_RAD, min(TRIM_MAX_RAD, self.value + rate * dt))
+            self.value = max(-self.limit, min(self.limit, self.value + rate * dt))
         return self.value
+
+
+class PoseTrim:
+    """`Trim` for several axes. What is sent stays inside each axis's limits, and the head's part is dropped whenever the pose it asks for
+    would be too close to the body by the collision table (the head lags what it is told, so judging the command errs on the safe side).
+    """
+
+    HEAD = ("head_yaw", "head_pitch", "head_roll")
+
+    def __init__(self, axes, limits: Mapping, table: Optional[Callable] = None, margin_m: float = 0.004) -> None:
+        self.trims = {n: Trim(TRIM_MAX_RAD if n == "body_yaw" else HEAD_TRIM_MAX_RAD) for n in axes}
+        self.limits, self.table, self.margin_m = limits, table, margin_m
+
+    def update(self, now: float, goal: Mapping[str, float], present: Mapping[str, float], resting: bool, frozen: bool = False) -> None:
+        for name, trim in self.trims.items():
+            trim.update(now, goal[name], present[name], resting, frozen)
+
+    def apply(self, positions: Mapping[str, float]) -> dict:
+        sent = dict(positions)
+        for name, trim in self.trims.items():
+            lim = self.limits[name]
+            sent[name] = max(lim.lo, min(lim.hi, positions[name] + trim.value))
+        if self.table and self.table(*(sent[n] for n in self.HEAD)) < self.margin_m:
+            sent.update({n: positions[n] for n in self.HEAD})
+        return sent
 
 
 class NotReady(RuntimeError):

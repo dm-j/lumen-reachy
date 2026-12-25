@@ -9,7 +9,7 @@ from reachy_governor.limits import load_profile
 from reachy_governor.noise_stop import NoiseStop
 from reachy_robot.ears import Buffered, Ears
 from reachy_robot.eyes import Detector, Eyes, jpeg_size, sightings
-from reachy_robot.link import MotorLink, NotReady, Trim, check_start, motor_problem, read_present
+from reachy_robot.link import MotorLink, NotReady, PoseTrim, Trim, check_start, motor_problem, read_present
 from reachy_robot.steptest import NotArmed, Runner, body_sender, steps_for
 from reachy_world.geometry import Camera, head_rotation
 
@@ -320,3 +320,21 @@ def test_the_nudge_is_let_go_while_moving_and_held_when_stopped():
     for i in range(200):
         trim.update(1.0 + i * 0.01, 0.5, 0.0, resting=False)
     assert trim.value == 0.0
+
+
+def test_the_head_correction_stays_inside_the_limits_and_clear_of_the_body():
+    limits = PROFILE.limits
+    zero = {n: 0.0 for n in limits}
+    goal = {**zero, "head_yaw": math.radians(20), "head_pitch": math.radians(5)}
+    short = {**zero, "head_yaw": math.radians(15), "head_pitch": math.radians(8)}
+    trim = PoseTrim(PoseTrim.HEAD, limits)
+    for i in range(300):
+        trim.update(i * 0.01, goal, short, resting=True)
+    sent = trim.apply(goal)
+    assert math.degrees(sent["head_yaw"]) == pytest.approx(28) and math.degrees(sent["head_pitch"]) == pytest.approx(-3)
+    assert sent["body_yaw"] == 0.0
+    edge = {**goal, "head_yaw": limits["head_yaw"].hi}
+    assert trim.apply(edge)["head_yaw"] == limits["head_yaw"].hi
+    close = PoseTrim(PoseTrim.HEAD, limits, table=lambda yaw, pitch, roll: 0.001)
+    close.trims = trim.trims
+    assert close.apply(goal) == goal

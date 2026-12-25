@@ -20,7 +20,7 @@ from reachy_governor.governor import Governor
 from reachy_governor.limits import load_profile
 
 from .movelog import MoveLog
-from .link import MotorLink, NotReady, Trim, check_start, daemon_status, motor_problem, read_present
+from .link import MotorLink, NotReady, PoseTrim, Trim, check_start, daemon_status, motor_problem, read_present
 from .session import ears_for, robot
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,13 +63,14 @@ class Runner:
 
     def __init__(self, governor: Governor, axis: str, ears, send: Callable[[dict], None], clock: Callable[[], float],
                  sleep: Callable[[float], None], ask: Callable[[str], str], tell: Callable[[str], None], record=lambda row: None,
-                 present: Callable[[], float] | None = None, speed: float | None = None) -> None:
+                 present: Callable[[], float] | None = None, speed: float | None = None, head_trim=None) -> None:
         self.governor, self.axis, self.ears, self.send = governor, axis, ears, send
         self.clock, self.sleep, self.ask, self.tell, self.record = clock, sleep, ask, tell, record
         self.present, self._behind_since = present, None
         self.name = "body_yaw" if axis == "body" else axis
         self.speed = min(speed_deg(axis) if speed is None else speed, math.degrees(governor.speed_limit(self.name)))
         self.trim = Trim() if axis == "body" else None
+        self.head_trim = head_trim  # (PoseTrim, a function giving every axis the robot reports)
         self.armed = False
         self.set_point = math.degrees(governor.positions[self.name])
 
@@ -100,6 +101,12 @@ class Runner:
                 resting = goal is not None and abs(self.set_point - goal) < 0.05 and self._still()
                 self.trim.update(now, positions[self.name], math.radians(actual), resting, self.governor.tripped or goal is None)
             positions = {**positions, self.name: positions[self.name] + self.trim.value}
+        if self.head_trim:
+            trim, everything = self.head_trim
+            if actual is not None and goal is not None:
+                resting = abs(self.set_point - goal) < 0.05 and self._still()
+                trim.update(now, positions, everything(), resting, self.governor.tripped)
+            positions = trim.apply(positions)
         self.send(positions)
         return positions
 
@@ -220,6 +227,7 @@ def main() -> int:
     parser.add_argument("axis", choices=AXES)
     parser.add_argument("--profile", default="first_run", choices=("first_run", "padded", "fast"))
     parser.add_argument("--speed", type=float, help="degrees a second; the profile's own speed limit still applies")
+    parser.add_argument("--no-correct", action="store_true", help="head: no nudge past the goal, to measure the motors by themselves")
     parser.add_argument("--stop-level", type=float, help="the noise stop's threshold in dB below full scale, e.g. -4; higher needs a louder noise")
     args = parser.parse_args()
     if args.stop_level is not None and not -30.0 <= args.stop_level <= -1.0:
@@ -260,8 +268,11 @@ def main() -> int:
                         moves.record(time.monotonic(), positions, read_present(mini).positions)
 
                     table = Clearance(ROOT / "limits" / "reachy_mini_head_body.clr")
+                    head_trim = None
+                    if args.axis.startswith("head") and not args.no_correct:
+                        head_trim = (PoseTrim(PoseTrim.HEAD, profile.limits, table), lambda: read_present(mini).positions)
                     return _test(mini, args.axis, profile.limits, present.positions, profile.workspace_ok, profile, send, log,
-                                 args.speed, args.stop_level, table)
+                                 args.speed, args.stop_level, table, head_trim)
 
             return with_head_awake(mini, input, print, run, awake=mode == "enabled")
         # Only the body moves, so only the body has to be inside its limits; the head lies where it lies.
@@ -285,7 +296,7 @@ def main() -> int:
             print("motors off")
 
 
-def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None, stop_level=None, clearance=None) -> int:
+def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None, stop_level=None, clearance=None, head_trim=None) -> int:
     body_only = axis == "body"
     name = "body_yaw" if body_only else axis
 
@@ -303,7 +314,7 @@ def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None
         def record(row) -> None:  # every tick: delay and lag need the detail
             writer.writerow((*row, runner.speed, profile.name))
 
-        runner = Runner(governor, axis, ears, send, time.monotonic, time.sleep, input, print, record, present_deg, speed)
+        runner = Runner(governor, axis, ears, send, time.monotonic, time.sleep, input, print, record, present_deg, speed, head_trim)
         print(f"moving at {runner.speed:.0f} deg/s")
         try:
             runner.run(steps_for(axis, lo, hi, math.degrees(initial[name])))

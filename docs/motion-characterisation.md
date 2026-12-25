@@ -29,3 +29,8 @@ robot pushes on contact, so it would be its own decision.
 Recorded every control tick (from 2026-12-25): `steptest-*.csv` (goal, governed, sent including the nudge, present, speed, profile) and, from the
 running bridge, `logs/moves-*.csv` (sent and present for every axis, while anything changes). Both stay out of git; copies are kept in `logs/` on the
 development machine. The nine runs before that have samples only every 0.1 s and lack the nudge in the set point.
+
+## Head, first runs (2026-12-25, correction off)
+Pitch: 1 degree past to 4 short (gravity makes nose-down easy). Roll: 0.4 to 2.6 short going out, 4 to 6 coming back. Yaw: 3 to 6 short both ways
+(friction). Returning to 0 leaves each axis 2 to 6 degrees off on the side it came from. Now corrected at rest by `PoseTrim` (up to 8 degrees,
+dropped where the commanded pose would be within 4 mm of the body); `steptest ... --no-correct` measures without it.
