@@ -189,14 +189,14 @@ def body_sender(mini, joints) -> Callable[[dict], None]:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="reachy_robot.steptest")
     parser.add_argument("axis", choices=AXES)
-    parser.add_argument("--profile", default="first_run", choices=("first_run", "padded"))
+    parser.add_argument("--profile", default="first_run", choices=("first_run", "padded", "fast"))
     parser.add_argument("--speed", type=float, help="degrees a second; the profile's own speed limit still applies")
     parser.add_argument("--stop-level", type=float, help="the noise stop's threshold in dB below full scale, e.g. -4; higher needs a louder noise")
     args = parser.parse_args()
     if args.stop_level is not None and not -30.0 <= args.stop_level <= -1.0:
         parser.error("--stop-level is -30 to -1")
-    if args.speed is not None and not 1.0 <= args.speed <= 60.0:
-        parser.error("--speed is 1 to 60 degrees a second; first_run allows the body 30, padded 60")
+    if args.speed is not None and not 1.0 <= args.speed <= 80.0:
+        parser.error("--speed is 1 to 80 degrees a second; for the body first_run allows 30, padded 60, fast 80")
     profile = load_profile(ROOT / "limits" / "reachy_mini_wireless.json", args.profile)
     log = ROOT / f"steptest-{args.axis}-{time.strftime('%Y%m%d-%H%M%S')}.csv"
     body_only = args.axis == "body"

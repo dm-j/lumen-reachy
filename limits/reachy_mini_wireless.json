@@ -75,6 +75,61 @@
         "max_tilt": 30
       }
     },
+    "fast": {
+      "axes": {
+        "head_yaw": {
+          "lo": -50,
+          "hi": 50,
+          "vmax": 45,
+          "amax": 180,
+          "jmax": 1800,
+          "source": "Relative to the body: documented head-minus-body 65 (analytical, E1), Placo 55 (E2): padded to 50. Dynamics below U1 move_head peaks; slowed to 45 deg/s so the stopping margin (14 deg) leaves 73 percent of the range."
+        },
+        "head_pitch": {
+          "lo": -34,
+          "hi": 34,
+          "vmax": 30,
+          "amax": 180,
+          "jmax": 1800,
+          "source": "D1 +-40, E2 cone 35: padded to 34. Slow (30 deg/s) so the stopping margin is 7 deg; U1 allows more."
+        },
+        "head_roll": {
+          "lo": -34,
+          "hi": 34,
+          "vmax": 30,
+          "amax": 120,
+          "jmax": 1200,
+          "source": "D1 +-40, E2 cone 35: padded to 34. Lower acceleration than pitch: chosen, not sourced."
+        },
+        "body_yaw": {
+          "lo": -112,
+          "hi": 112,
+          "vmax": 80,
+          "amax": 240,
+          "jmax": 1800,
+          "source": "padded with the body at 80 deg/s, for the step test only (operator, 2026-12-25, after watching 60). Same acceleration, so it needs more room to stop: about 79 degrees either side is usable."
+        },
+        "antenna_left": {
+          "lo": -45,
+          "hi": 45,
+          "vmax": 60,
+          "amax": 250,
+          "jmax": 2500,
+          "source": "N1 NO VENDOR LIMIT FOUND (E3: unrestricted). Range chosen from observed use (U1: +-15 around a 10 degree rest) with headroom. Dynamics chosen, near U1/U3. Confirm on the robot."
+        },
+        "antenna_right": {
+          "lo": -45,
+          "hi": 45,
+          "vmax": 60,
+          "amax": 250,
+          "jmax": 2500,
+          "source": "As antenna_left."
+        }
+      },
+      "workspace": {
+        "max_tilt": 30
+      }
+    },
     "first_run": {
       "axes": {
         "head_yaw": {
