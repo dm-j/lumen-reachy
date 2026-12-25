@@ -35,11 +35,13 @@ velocity zero). Pass: it stops by controlled deceleration, within the governor's
 Repeat three times. If it ever fails to trip, stop the whole test and fix the detector (lower margin, move the microphone, re-calibrate).
 
 ## The approach
-After the body, one axis at a time, in this order: head pitch, head roll, head yaw, then antennas (all motors on, neutral posture). Combined moves are a later test.
+After the body, one axis at a time, in this order: head pitch, head roll, head yaw, then antennas (`steptest head_pitch` and so on; start with all
+motors off). The runner asks, wakes the head with Pollen's own move (not covered by our filter), tests at 15 degrees/s with the self-collision table
+applied, and puts it back to sleep with Pollen's move. Combined moves are a later test.
 
 For each axis, for each step of **25, 50, 75 and 100 percent** of the profile's limit (positive side, then negative):
 1. The operator says "go" (a keypress, not a timer: no step starts by itself).
-2. The axis moves to that position at a speed far below the profile's cap (start at 5 degrees/s; for antennas 10).
+2. The axis moves to that position at a speed within the profile's cap (15 degrees/s; for antennas 30: slower sticks and jumps).
 3. It holds for **at least five seconds** while the operator looks at it, with a hand near the power button.
 4. The operator either says "next" or makes the noise.
 

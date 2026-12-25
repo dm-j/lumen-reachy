@@ -15,9 +15,11 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from reachy_governor.clearance import Clearance
 from reachy_governor.governor import Governor
 from reachy_governor.limits import load_profile
 
+from .movelog import MoveLog
 from .link import MotorLink, Trim, check_start, daemon_status, motor_problem, read_present
 from .session import ears_for, robot
 
@@ -33,7 +35,7 @@ SETTLE_S = 0.7  # after a keypress: what is heard until then is thrown away
 
 def speed_deg(axis: str) -> float:
     """Test speed, degrees a second. The body sticks and jumps when driven very slowly."""
-    return 20.0 if axis == "body" else 10.0 if axis.startswith("antenna") else 5.0
+    return 20.0 if axis == "body" else 30.0 if axis.startswith("antenna") else 15.0
 
 
 def steps_for(axis: str, lo: float, hi: float, start: float = 0.0) -> list[float]:
@@ -186,6 +188,28 @@ def body_sender(mini, joints) -> Callable[[dict], None]:
     return send
 
 
+def with_head_awake(mini, ask: Callable[[str], str], tell: Callable[[str], None], run: Callable[[], int]) -> int:
+    """Wake the head with Pollen's own move, run, and put it back to sleep. Switching the motors off anywhere else would drop it."""
+    tell("The head will WAKE with Pollen's own move (our collision filter does not cover it): it lifts to neutral, turns the body to face")
+    tell("forward, makes a sound and tilts once. Afterwards it goes back to sleep the same way.")
+    if ask("Hand by the power button, space clear around the robot, cables slack? type yes: ").strip().lower() != "yes":
+        return 1
+    mini.enable_motors()
+    try:
+        mini.wake_up()
+        code = run()
+    except BaseException:
+        tell("Stopped unexpectedly: the motors are left on, holding the head. Support it before switching them off.")
+        raise
+    if ask("Enter to put it to sleep (Pollen's move), or type hold to leave the motors on: ").strip().lower() == "hold":
+        tell("motors left on")
+        return code
+    mini.goto_sleep()
+    mini.disable_motors()
+    tell("asleep, motors off")
+    return code
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="reachy_robot.steptest")
     parser.add_argument("axis", choices=AXES)
@@ -202,57 +226,63 @@ def main() -> int:
     body_only = args.axis == "body"
     with robot() as mini:
         time.sleep(1.0)
-        if body_only:
-            status = daemon_status()
-            if status.get("state") != "running" or (status.get("backend_status") or {}).get("motor_control_mode") != "disabled":
-                print("body stage starts with all motors off and the daemon running", file=sys.stderr)
-                return 2
-        else:
-            problem = motor_problem(daemon_status())
-            if problem:
-                print("not starting:", problem, file=sys.stderr)
-                return 2
-        present = read_present(mini)
-        if body_only:
-            # Only the body moves, so only the body has to be inside its limits; the head lies where it lies.
-            limits = {"body_yaw": profile.limits["body_yaw"]}
-            initial = {"body_yaw": present.positions["body_yaw"]}
-            workspace = None
-        else:
-            check_start(present, profile)
-            limits, initial, workspace = profile.limits, present.positions, profile.workspace_ok
-        if body_only:
-            print("ALL motors will be switched on, each holding exactly where it is now. Only the body will be told to move.")
-            if input("Hand by the power button, space clear around the robot? type yes: ").strip().lower() != "yes":
-                return 1
-            mini.enable_motors()
-        try:
-            if body_only:
+        status = daemon_status()
+        if status.get("state") != "running" or (status.get("backend_status") or {}).get("motor_control_mode") != "disabled":
+            print("start with all motors off and the daemon running", file=sys.stderr)
+            return 2
+        if not body_only:
+            def run() -> int:
                 time.sleep(1.0)
                 problem = motor_problem(daemon_status())
                 if problem:
                     print("not starting:", problem, file=sys.stderr)
                     return 2
-                joints = list(mini.get_current_joint_positions()[0])  # after switching on: what the motors are now holding
-                initial = {"body_yaw": float(joints[0])}
-                send = body_sender(mini, joints)
-            else:
-                send = MotorLink(mini, present).send
-            return _test(mini, args.axis, limits, initial, workspace, profile, send, log, args.speed, args.stop_level)
+                present = read_present(mini)
+                check_start(present, profile)
+                link = MotorLink(mini, present)
+                logs = ROOT / "logs"
+                logs.mkdir(exist_ok=True)
+                with open(logs / f"moves-{log.stem}.csv", "w", newline="") as f:
+                    moves = MoveLog(f, profile.name)
+
+                    def send(positions: dict) -> None:  # every joint, not just the one under test
+                        link.send(positions)
+                        moves.record(time.monotonic(), positions, read_present(mini).positions)
+
+                    table = Clearance(ROOT / "limits" / "reachy_mini_head_body.clr")
+                    return _test(mini, args.axis, profile.limits, present.positions, profile.workspace_ok, profile, send, log,
+                                 args.speed, args.stop_level, table)
+
+            return with_head_awake(mini, input, print, run)
+        # Only the body moves, so only the body has to be inside its limits; the head lies where it lies.
+        limits = {"body_yaw": profile.limits["body_yaw"]}
+        initial = {"body_yaw": read_present(mini).positions["body_yaw"]}
+        print("ALL motors will be switched on, each holding exactly where it is now. Only the body will be told to move.")
+        if input("Hand by the power button, space clear around the robot? type yes: ").strip().lower() != "yes":
+            return 1
+        mini.enable_motors()
+        try:
+            time.sleep(1.0)
+            problem = motor_problem(daemon_status())
+            if problem:
+                print("not starting:", problem, file=sys.stderr)
+                return 2
+            joints = list(mini.get_current_joint_positions()[0])  # after switching on: what the motors are now holding
+            initial = {"body_yaw": float(joints[0])}
+            return _test(mini, args.axis, limits, initial, None, profile, body_sender(mini, joints), log, args.speed, args.stop_level)
         finally:
-            if body_only:
-                mini.disable_motors()
-                print("motors off")
+            mini.disable_motors()
+            print("motors off")
 
 
-def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None, stop_level=None) -> int:
+def _test(mini, axis, limits, initial, workspace, profile, send, log, speed=None, stop_level=None, clearance=None) -> int:
     body_only = axis == "body"
     name = "body_yaw" if body_only else axis
 
     def present_deg() -> float:
         return math.degrees(read_present(mini).positions[name])
 
-    governor = Governor(limits, profile.dt, profile.stale_after_s, initial, time.monotonic(), workspace)
+    governor = Governor(limits, profile.dt, profile.stale_after_s, initial, time.monotonic(), workspace, clearance)
     ears = ears_for(mini, governor.trip, stop_level)
     print(f"calibrating: stay quiet ... threshold {ears.calibrate():.1f} dBFS")
     governor.step(time.monotonic())
