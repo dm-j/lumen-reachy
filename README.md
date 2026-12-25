@@ -55,3 +55,11 @@ Proposed limits derived from Pollen's docs and code, with a source for every num
 
 ## Branches
 `dev` is the merge target for now (operator, 2026-12-23): work lands there, not on `main`. `dev` is unprotected. `main` holds only the initial design commit until the operator says otherwise.
+
+## On the robot (`src/reachy_robot`)
+
+Copied to `~/lumen-reachy` on the Pi and run with Pollen's apps environment (`PYTHONPATH=src /venvs/apps_venv/bin/python -m ...`):
+
+* `reachy_robot.check --detector URL`: look, listen, report. Sends no movement.
+* `reachy_robot.steptest body`: the first movement, run by the operator (docs/step-test.md).
+* `reachy_robot --detector URL`: the bridge with the real motors. Refuses unless the motors are on and the posture is neutral.

@@ -39,12 +39,14 @@ class RobotBody:
         head = self.head()
         if now >= self._next_frame:
             self._next_frame = now + self.every
-            sightings = self.see(head, now)
-            if sightings is not None:
+            seen = self.see(head, now)
+            if seen is not None:
+                # A real camera answers late, with the pose it saw from; the simulator answers at once, with a bare list.
+                sightings, at, when, sharp = (seen.sightings, seen.head, seen.captured, seen.sharp) if hasattr(seen, "captured") else (seen, head, now, True)
                 if self._task and self._task[0] == "find":
-                    self._task[3].observe(sightings, head, now)
+                    self._task[3].observe(sightings, at, when, sharp)
                 else:
-                    self.world.see(sightings, head, now)
+                    self.world.see(sightings, at, when, sharp)
         if self._task:
             kind, id_, what, run = self._task
             status = run.update(now)

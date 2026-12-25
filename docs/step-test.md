@@ -1,7 +1,6 @@
 # Step test: moving the robot toward its limits, slowly, with a human watching
 
-Status: **a plan, not a procedure anyone has run.** Nothing in this repo drives a real robot yet: the bridge that connects the governor to the daemon does not
-exist. This document says what the first real movement must look like, so the software is built to allow exactly that and nothing looser. It runs only on the
+Status: **not yet run.** The runner is `python -m reachy_robot.steptest` (on the robot); it has only been tested against a pretend robot. This document says what the first real movement must look like, so the software is built to allow exactly that and nothing looser. It runs only on the
 operator's explicit go-ahead for that day, and Claude does not run it (the operator, at the robot, does).
 
 Design rules it serves: `docs/reachy.md` S1 to S11. Limits: `limits/reachy_mini_wireless.json` (proposed, not yet measured).
@@ -9,6 +8,12 @@ Design rules it serves: `docs/reachy.md` S1 to S11. Limits: `limits/reachy_mini_
 ## The principle (operator, 2026-12-23)
 The best collision detector is the operator watching the robot. A loud noise from the operator stops it. The automatic signals are recorded for later and are not
 what the test relies on, with one exception: a hardware error reported by the motors stops the test, because the operator cannot see that.
+
+## Stage one: the body alone (operator, 2026-12-25)
+`python -m reachy_robot.steptest body`. Turning the body cannot bring the head into the body, so it goes first. Only the body motor is switched on; the head stays
+resting as it lies, and Pollen's wake-up move (outside our filter) is not needed. Steps: 5, 10, 20 degrees, then quarters of the profile's range, each way, at
+5 degrees/s. The same arming by noise, keypress per step and noise to stop apply. The motor is switched off at the end. Watch for a snagged cable or something on
+the desk, and whether the resting head stays put as it turns.
 
 ## Before anything moves (all must be true)
 1. The daemon listens on loopback only on the Pi, and the one network door is our bridge (S1, S2). Checked from another machine on the tailnet: port 8000 refuses.
@@ -29,7 +34,7 @@ velocity zero). Pass: it stops by controlled deceleration, within the governor's
 Repeat three times. If it ever fails to trip, stop the whole test and fix the detector (lower margin, move the microphone, re-calibrate).
 
 ## The approach
-One axis at a time, in this order: head pitch, head roll, head yaw, then antennas. Combined moves are a later test.
+After the body, one axis at a time, in this order: head pitch, head roll, head yaw, then antennas (all motors on, neutral posture). Combined moves are a later test.
 
 For each axis, for each step of **25, 50, 75 and 100 percent** of the profile's limit (positive side, then negative):
 1. The operator says "go" (a keypress, not a timer: no step starts by itself).

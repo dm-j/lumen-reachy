@@ -99,6 +99,11 @@ class NoiseStop:
             self._silent_s = 0.0
         return False
 
+    def discard(self, now: float) -> None:
+        """Audio arrived but is not to be judged (it queued up while everything stood still). It still shows the microphone is alive."""
+        self._last_chunk_at = float(now)
+        self._loud_run = 0
+
     def check_alive(self, now: float) -> bool:
         """Call regularly (for example each control tick). Trips if audio stopped arriving. Returns True when tripped."""
         if self.threshold_dbfs is None:
