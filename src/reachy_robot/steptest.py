@@ -24,7 +24,7 @@ from .session import ears_for, robot
 ROOT = Path(__file__).resolve().parents[2]
 AXES = ("body", "head_pitch", "head_roll", "head_yaw", "antenna_left", "antenna_right")
 FRACTIONS = (0.25, 0.5, 0.75, 1.0)
-BODY_STEPS_DEG = (5.0, 10.0, 20.0, 40.0)  # from where the body starts, which need not be zero
+BODY_STEPS_DEG = (10.0, 20.0, 40.0)  # from where the body starts; its soft motor stops some degrees short, so 5 showed nothing
 BEHIND_DEG, BEHIND_S = 8.0, 1.0  # the robot this far behind what it was told, this long: it is not following
 HOLD_S = 5.0
 SETTLE_S = 0.7  # after a keypress: what is heard until then is thrown away
@@ -151,6 +151,8 @@ class Runner:
             if self._ask(f"next: {self.axis} to {goals[i]:+.0f} deg. Enter to go, q to quit: ") == "q":
                 return
             if self.move(goals[i]):
+                if self.present:
+                    self.tell(f"  asked for {goals[i]:+.1f}, the robot reports {self.present():+.1f} deg")
                 i += 1
             elif not self._clear():
                 return

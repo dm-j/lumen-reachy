@@ -80,7 +80,7 @@ def main() -> int:
             ears.pump(now)
 
         def after(now: float, positions: dict) -> None:
-            eyes.moved_to(now, head_of(positions))
+            eyes.moved_to(now, head_of(read_present(mini).positions))  # where it IS: the motors stop short of what they are told
             link.send(positions)
             apart = link.diverged(now)
             if apart:

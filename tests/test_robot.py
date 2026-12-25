@@ -258,5 +258,5 @@ def test_it_moves_slowly_once_armed_and_a_noise_stops_it_where_it_is():
 
 def test_body_steps_are_small_and_measured_from_where_it_starts():
     got = steps_for("body", -75.0, 75.0, start=-35.0)
-    assert got[:5] == [-30.0, -25.0, -15.0, 5.0, -35.0] and got[5:] == [-40.0, -45.0, -55.0, -75.0, -35.0]
-    assert steps_for("body", -75.0, 75.0, start=60.0)[:4] == [65.0, 70.0, 60.0, 55.0]  # no step past the limit
+    assert got == [-25.0, -15.0, 5.0, -35.0, -45.0, -55.0, -75.0, -35.0]
+    assert steps_for("body", -75.0, 75.0, start=60.0)[:3] == [70.0, 60.0, 50.0]  # no step past the limit
