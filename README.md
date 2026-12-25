@@ -17,7 +17,7 @@ Pure Python, no dependencies, no clock of its own, no hardware access. It is the
 * An optional combined-workspace check scales a target back toward the current pose (the head's axes are coupled; the real check needs the robot's kinematics and is not written yet).
 
 ```
-python -m pytest        # 204 tests, including adversarial fuzzing of every hard limit on the real profiles, the latching stop and the noise detector
+python -m pytest        # 207 tests, including adversarial fuzzing of every hard limit on the real profiles, the latching stop and the noise detector
 ```
 
 ### Attention (`src/reachy_attention`)
@@ -34,7 +34,7 @@ Give the governor a `Clearance` table and it only takes a step from which it cou
 A noise stop or hold slows the body to rest without swinging back; the body can coast about 5 degrees first (2.4 on `first_run`).
 
 ### Search (`src/reachy_governor/search.py`)
-`Search` answers "where is it?": the present view, then where it was last seen, then a level sweep from the nearer end to the other (about 134 degrees of gaze either side, 172 with the camera's view; about 25 seconds). It stops at the first sighting confirmed by two frames, or with `find_all` finishes and lists every match, plus anything remembered and not seen again. Without frames for 2 s it gives up. A level sweep only sees about 24 degrees up and down. Tested against a simulated scene, not a real detector.
+`Search` answers "where is it?": the present view, then where it was last seen, then a level sweep from the nearer end to the other (about 134 degrees of gaze either side, 172 with the camera's view), then back the other way tipped down about 25 degrees (the body alone, so about 140 either side). It stops at the first sighting confirmed by two frames, or with `find_all` finishes both passes and lists every match, plus anything remembered and not seen again. Without frames for 2 s it gives up. The two passes cover about 49 degrees below level and 24 above. Tested against a simulated scene, not a real detector.
 
 ### World memory (`src/reachy_world`)
 A pixel and the head pose at capture give a bearing from the base (`geometry.py`, with Pollen's calibration for the Wireless camera); `memory.py` keeps what was seen in which direction. Out of view, belief only fades with age (a chair over hours, a person over seconds); in view and not found in three sharp frames, it plummets to a fifth (and is forgotten after three more). A remembered bearing only has to bring the thing into view: the live picture takes over from there. Direction only, no distance, so "gone" and "hidden" look the same; it does not yet notice the robot being moved; the half-lives and gates are chosen, not tuned. Not yet connected to the bridge or a detector.

@@ -27,7 +27,7 @@ class Sim:
         self.p, self.g = make()
         self.now = 0.0
         self.world = World(CAM)
-        self.gaze, self.pitch = [], []
+        self.gaze, self.pitch, self.path = [], [], []
 
     def head(self):
         q = self.g.positions
@@ -55,7 +55,8 @@ class Sim:
             q = self.g.positions
             self.gaze.append(math.degrees(q["body_yaw"] + q["head_yaw"]))
             if s.phase == "sweep":
-                self.pitch.append(abs(math.degrees(q["head_pitch"])))
+                self.pitch.append(math.degrees(q["head_pitch"]))
+                self.path.append((s._pitch, self.gaze[-1]))
             if status != "searching":
                 assert closest >= MARGIN - 1e-9 and self.g.guard_events == 0
                 return s.report, self.now - start
@@ -94,7 +95,10 @@ def test_the_sweep_starts_at_the_nearer_end_and_covers_everything(side):
     far = [x for x in sim.gaze if abs(x) > 100]
     assert far[0] * side > 0, "nearer end first"
     assert max(sim.gaze) > 130 and min(sim.gaze) < -130  # plus half the view: about 170 either side
-    assert max(sim.pitch) < 1.0 and took < 45
+    level = [g for p, g in sim.path if p == 0]
+    low = [g for p, g in sim.path if p > 0]
+    assert level[0] * side > 0 > level[-1] * side and low[0] * side < 0 < low[-1] * side, "there, then back the other way"
+    assert max(low) > 97 and min(low) < -97 and max(sim.pitch) > 22 and took < 60
 
 
 def test_all_matches_and_the_ones_only_remembered():
@@ -137,3 +141,22 @@ def test_a_noise_ends_it():
     sim = Sim()
     report, took = sim.run("cup", at=(5.0, lambda: sim.g.trip("noise")))
     assert report.status == "stopped" and took < 5.1
+
+
+def test_something_low_is_found_on_the_way_back():
+    sim = Sim([("cup", 40, -40, None)])
+    report, took = sim.run("cup")
+    assert report.status == "found" and any(p > 0 for p, _ in sim.path)
+    assert report.matches[0].el == pytest.approx(-40, abs=3) and report.matches[0].az == pytest.approx(40, abs=3)
+
+
+def test_found_on_the_first_pass_never_tips_down():
+    sim = Sim([("cup", -90, 0, None)])
+    report, _ = sim.run("cup")
+    assert report.status == "found" and all(p == 0 for p, _ in sim.path)
+
+
+def test_all_includes_what_is_low():
+    sim = Sim([("chair", 100, 0, None), ("chair", -30, -40, None)])
+    report, _ = sim.run("chair", find_all=True)
+    assert sorted(round(m.el) for m in report.matches if m.seen_now) == pytest.approx([-40, 0], abs=3)

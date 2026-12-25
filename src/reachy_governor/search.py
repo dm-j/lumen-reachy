@@ -1,9 +1,11 @@
-""""Where is it?": look where we are, then where it was last seen, then sweep from one end to the other.
+""""Where is it?": look where we are, then where it was last seen, then sweep from one end to the other, then back tipped down.
 
 1. Is it in view now? 2. Else bring its last known bearing into view. 3. Else go to whichever end of the range is nearer and traverse to the other with
 the head level. The body carries the sweep with the head straight ahead; the head turns only at the two ends, to see further round.
+4. Then sweep back the other way, tipped down, for what is low. The head cannot tip down while turned, so this pass is the body's alone and reaches
+less far round.
 
-"stop" (the default) ends at the first confirmed sighting, looking at it. "all" completes the sweep and reports every match.
+"stop" (the default) ends at the first confirmed sighting, looking at it. "all" completes both sweeps and reports every match.
 A sighting is confirmed by two frames, so one flicker of the detector finds nothing. Frames must keep coming: without them the search is blind and stops.
 
 Feed it with `observe()` (each detector result, with the head pose AT CAPTURE) and call `update(now)` before each `governor.step(now)` until it
@@ -54,6 +56,12 @@ class Search:
         while head + 1.0 <= lim["head_yaw"] and table(math.radians(head + 1.0), 0.0, 0.0) >= margin_m + 0.001:
             head += 1.0
         self.body_max, self.extent = lim["body_yaw"], lim["body_yaw"] + head
+        down = 0.0  # furthest the head tips down, straight ahead, and keeps its distance
+        while down + 1.0 <= math.degrees(governor.usable("head_pitch")[1]) and table(0.0, math.radians(down + 1.0), 0.0) >= margin_m + 0.001:
+            down += 1.0
+        self.down = down
+        self._pitch = 0.0  # of the pass in progress
+        self._reach = self.extent
         self.phase = "here"
         self._known = world.find(what, now)  # kept: looking and not finding it can erase it from memory, and the answer should still say where it was
         self.report: Optional[Report] = None
@@ -83,7 +91,10 @@ class Search:
     # -- moving -----------------------------------------------------------------------------------------------------------------------------
     def _targets(self, gaze: float) -> dict[str, float]:
         body = min(max(gaze, -self.body_max), self.body_max)
-        return {n: math.radians(v) for n, v in zip(_AXES, (body, gaze - body, 0.0, 0.0))}
+        head = gaze - body
+        # Tip only once the head is (nearly) straight: turning and tipping together can cut too close.
+        straight = abs(math.degrees(self.governor.positions["head_yaw"]) - head) < 3.0
+        return {n: math.radians(v) for n, v in zip(_AXES, (body, head, self._pitch if straight else 0.0, 0.0))}
 
     def _gaze_now(self) -> float:
         p = self.governor.positions
@@ -91,7 +102,7 @@ class Search:
 
     def _start_sweep(self, now: float) -> None:
         here = self._gaze_now()
-        start = self.extent if abs(self.extent - here) <= abs(-self.extent - here) else -self.extent  # the nearer end
+        start = self._reach if abs(self._reach - here) <= abs(-self._reach - here) else -self._reach  # the nearer end
         self._gaze, self._end = start, -start
         self.phase, self._until, self._then = "to_end", now + 30.0, now
 
@@ -168,19 +179,23 @@ class Search:
             want = self._targets(self._gaze)
             g.set_targets(want, now)
             p = g.positions
-            there = all(abs(p[n] - want[n]) < math.radians(1.5) for n in _AXES)
+            there = all(abs(p[n] - want[n]) < math.radians(1.5) for n in _AXES) and abs(math.degrees(p["head_pitch"]) - self._pitch) < 1.5
             if there or now >= self._until:
                 self.phase = "sweep"
         elif self.phase == "sweep":
             rate = SWEEP_FRACTION * math.degrees(g.speed_limit("body_yaw"))
             step = math.copysign(rate * min(max(dt, 0.0), 0.1), self._end - self._gaze)
             if abs(self._gaze + step - self._gaze_now()) <= LEAD_DEG or abs(self._gaze - self._gaze_now()) > 90.0:
-                self._gaze = min(max(self._gaze + step, -self.extent), self.extent)
+                self._gaze = min(max(self._gaze + step, -self._reach), self._reach)
             g.set_targets(self._targets(self._gaze), now)
             if abs(self._gaze - self._end) < 1e-6 and abs(self._gaze_now() - self._end) < 2.0:
                 self.phase, self._until = "last", now + LOOK_S
         elif self.phase == "last":
             g.set_targets(self._targets(self._gaze), now)
             if now >= self._until:
-                return self._finish("swept", now)
+                if self._pitch == 0.0 and self.down > 0.0:  # second pass: back the other way, tipped down, the head straight
+                    self._pitch, self._reach = self.down, self.body_max
+                    self._start_sweep(now)
+                else:
+                    return self._finish("swept", now)
         return "searching"
