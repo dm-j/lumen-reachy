@@ -51,3 +51,19 @@ def test_commands_drive_the_body_and_results_are_told():
 def test_the_keyboard_is_read_without_waiting_and_ends_with_quit():
     lines = Lines(iter(["find cup\n"]))
     assert lines.ask("") == "find cup" and lines.ask("") == "quit" and lines.waiting() is None
+
+
+def test_only_what_was_asked_for_is_remembered_on_weak_evidence():
+    from reachy_robot.eyes import sightings
+    from reachy_world.geometry import head_rotation
+    from reachy_world.memory import World
+
+    found = [{"label": label, "conf": conf, "box": [500, 300, 600, 400]} for label, conf in (("cup", 0.4), ("playroom", 0.9))]
+    seen = sightings(found, 1280, 720)
+    assert [s.label for s in seen] == ["cup"]
+    world = World(Camera.wireless())
+    world.see(seen, head_rotation(), 1.0)
+    assert not world.entries
+    world.wanted = "cup"
+    world.see(seen, head_rotation(), 2.0)
+    assert len(world.entries) == 1

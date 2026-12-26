@@ -63,6 +63,7 @@ class Search:
             down += 1.0
         self.down = down
         self.phase = "here"
+        world.wanted = what.strip().lower()
         self.request: Optional[int] = None  # the picture wanted now
         self.report: Optional[Report] = None
         self._known = world.find(what, now)  # kept: looking and not finding it can erase it from memory, and the answer should still say where it was

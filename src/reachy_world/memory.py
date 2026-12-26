@@ -52,7 +52,8 @@ class WorldConfig:
         "person": 15.0, "face": 15.0, "cup": 600.0, "phone": 600.0,
         "chair": 6 * 3600.0, "table": 24 * 3600.0, "couch": 24 * 3600.0, "monitor": 24 * 3600.0})
     default_half_life_s: float = 1800.0
-    min_confidence: float = 0.35  # to start a new entry; a known one is refreshed by less
+    min_confidence: float = 0.55  # to start an entry nobody asked for: below this the detector names all sorts of things that are not there
+    min_wanted_confidence: float = 0.35  # to start an entry for what is being looked for (`World.wanted`)
     match_gate_deg: float = 7.0  # covers the camera's offset from the head's centre and a box that jumps
     edge_margin: float = 0.08  # of the picture: nothing this close to its edge is held to be missing
     misses_before_doubt: int = 3
@@ -79,6 +80,7 @@ def _ago(seconds: float) -> str:
 class World:
     def __init__(self, camera: Camera, config: WorldConfig = WorldConfig()) -> None:
         self.camera, self.config = camera, config
+        self.wanted = ""  # what is being looked for, lower case
         self.entries: dict[int, Entry] = {}
         self._next = 1
         self._radius = camera.max_radius()
@@ -121,7 +123,7 @@ class World:
             e.last_seen, e.sightings, e.misses = now, e.sightings + 1, 0
             e.name = s.name or e.name
         for i, s in enumerate(sightings):
-            if not ids[i] and s.confidence >= self.config.min_confidence:
+            if not ids[i] and s.confidence >= self._needed(s):
                 az, el, wide, high = placed[i]
                 e = Entry(self._next, _GROUP.get(s.label, s.label), az, el, wide, high, s.confidence, now, now, s.name)
                 self.entries[e.id] = e
@@ -152,6 +154,11 @@ class World:
     def forget(self, now: float) -> None:
         for eid in [eid for eid, e in self.entries.items() if self.belief(e, now) < self.config.forget_below]:
             del self.entries[eid]
+
+    def _needed(self, s: Sighting) -> float:
+        want = self.wanted
+        asked = want and (_GROUP.get(want, want) == _GROUP.get(s.label, s.label) or want in (s.name or "").lower().split() + [(s.name or "").lower()])
+        return self.config.min_wanted_confidence if asked else self.config.min_confidence
 
     def find(self, what: str, now: float) -> list[Entry]:
         """Entries with this label (or one alike) or this person's name, most believed first."""

@@ -51,11 +51,17 @@ class Detector:
         return [p["name"] for p in self._call("/people")["people"]]
 
 
+# Labels the detector's large vocabulary gives to a whole scene or an activity: not things one can point at.
+NOT_THINGS = frozenset(("playroom", "childs room", "nursery", "studio shot", "extrude", "assemble", "magic", "quilting", "game board", "glass floor"))
+
+
 def sightings(found: Sequence[dict], width: int, height: int) -> list[Sighting]:
     out = []
     for d in found:
         x0, y0, x1, y1 = d["box"]
         name = d.get("name")
+        if not name and d["label"] in NOT_THINGS:
+            continue
         out.append(Sighting("person" if name else d["label"], float(d["conf"]), (x0 / width, y0 / height, x1 / width, y1 / height), name))
     return out
 
