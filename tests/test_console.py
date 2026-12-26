@@ -1,0 +1,53 @@
+import math
+from pathlib import Path
+
+from reachy_bridge.body import RobotBody
+from reachy_governor.clearance import Clearance
+from reachy_governor.governor import Governor
+from reachy_governor.limits import load_profile
+from reachy_robot.console import Lines, converse
+from reachy_world.geometry import Camera
+
+ROOT = Path(__file__).resolve().parents[1]
+PROFILE = load_profile(ROOT / "limits" / "reachy_mini_wireless.json", "first_run")
+
+
+class Script:
+    """Typed lines, each at its time."""
+
+    def __init__(self, t, lines):
+        self.t, self.lines = t, list(lines)
+
+    def waiting(self):
+        if self.lines and self.t[0] >= self.lines[0][0]:
+            return self.lines.pop(0)[1]
+        return None
+
+
+def test_commands_drive_the_body_and_results_are_told():
+    t, said = [0.0], []
+    table = Clearance(ROOT / "limits" / "reachy_mini_head_body.clr")
+    g = Governor(PROFILE.limits, PROFILE.dt, PROFILE.stale_after_s, {n: 0.0 for n in PROFILE.limits}, 0.0, PROFILE.workspace_ok, table)
+
+    class Rig:
+        body = RobotBody(g, table, Camera.wireless(), lambda head, now: [], said.append)
+
+        class eyes:
+            failures, error = 0, ""
+
+        def before(self, now):
+            pass
+
+        def after(self, now, positions):
+            pass
+
+    script = Script(t, [(0.1, "find cup"), (80.0, "list"), (81.0, "nonsense"), (82.0, "find cup"), (83.0, "stop"), (84.0, "quit")])
+    converse(Rig(), script, PROFILE.dt, said.append, clock=lambda: t[0], sleep=lambda s: t.__setitem__(0, t[0] + s))
+    text = "\n".join(said)
+    assert "not_found after" in text and "nothing remembered yet" in text and "find <thing" in said[-4] + text and "stopped" in text
+    assert t[0] < 90 and all(abs(v) < math.radians(1) for v in g.velocities.values())
+
+
+def test_the_keyboard_is_read_without_waiting_and_ends_with_quit():
+    lines = Lines(iter(["find cup\n"]))
+    assert lines.ask("") == "find cup" and lines.ask("") == "quit" and lines.waiting() is None

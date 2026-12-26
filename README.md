@@ -63,3 +63,8 @@ Copied to `~/lumen-reachy` on the Pi and run with Pollen's apps environment (`PY
 * `reachy_robot.check --detector URL`: look, listen, report. Sends no movement.
 * `reachy_robot.steptest body`: the first movement, run by the operator (docs/step-test.md).
 * `reachy_robot --detector URL`: the bridge with the real motors. Refuses unless the motors are on and the posture is neutral.
+
+### Trying it on the robot (`reachy_robot.console`)
+`python -m reachy_robot.console --detector http://HOST:8765` on the robot wakes the head, takes typed commands (`find cup`, `find all chair`,
+`point cup`, `list`, `stop`, `reset`, `quit`) and puts the head to sleep on the way out. `python -m reachy_robot` is the same machinery behind the
+bridge, for a host, with the noise stop on.
