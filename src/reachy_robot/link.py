@@ -23,35 +23,44 @@ DIVERGE_S = 0.6  # ...for this long: something is in the way, or something else 
 
 TRIM_MAX_RAD = math.radians(10.0)
 HEAD_TRIM_MAX_RAD = math.radians(8.0)  # seen short by up to 6 degrees (2026-12-25)
-TRIM_RATE_RAD_S = math.radians(10.0)
-TRIM_GAIN = 4.0  # the nudge slows as it gets close: rate = gain x shortfall, up to the rate above
+TRIM_RATE_RAD_S = math.radians(10.0)  # how fast the nudge is let go again during the next move
+TRIM_SHARE = 0.9  # of the shortfall put right in one go: a little under, so as not to overshoot
+TRIM_SETTLE_S = 0.12  # the motor has to have stopped this long before it is judged
+TRIM_WAIT_S = 0.25  # after a correction, this long for it to arrive (the motors answer about 0.14 s late)
+TRIM_STILL_RAD = math.radians(0.25)
 TRIM_DEADBAND_RAD = math.radians(0.5)
 
 
 class Trim:
-    """The body motor pushes only in proportion to how far it has to go, so friction and the cable leave it short of the goal.
+    """A motor here pushes only in proportion to how far it has to go, so friction and weight leave it short of the goal.
 
-    While the command is at rest, this adds a little past the goal until the robot reports it is there: bounded and slow enough to be harmless.
-    While a move is in progress the addition is let go again (it was for the other place). `frozen` (stopped): it does not change.
+    While the command is at rest: wait until the motor has stopped, add what it is short by to the command, all at once, and look again. Creeping
+    up on it was slow, and going faster overshot, because the motor answers late. While a move is in progress the addition is let go again (it was
+    for the other place). `frozen` (stopped): it does not change.
     """
 
     def __init__(self, limit: float = TRIM_MAX_RAD) -> None:
         self.value = 0.0
         self.limit = limit
         self._then: Optional[float] = None
+        self._seen: Optional[float] = None  # where the motor was when it last moved
+        self._still_since = self._corrected = -math.inf
 
     def update(self, now: float, goal: float, present: float, resting: bool, frozen: bool = False) -> float:
         dt = 0.0 if self._then is None else min(max(now - self._then, 0.0), 0.1)
         self._then = now
+        if self._seen is None or abs(_wrap(present - self._seen)) > TRIM_STILL_RAD:
+            self._seen, self._still_since = present, now
         if frozen:
             return self.value
         if not resting:
             self.value -= math.copysign(min(abs(self.value), TRIM_RATE_RAD_S * dt), self.value)
+            self._still_since = now
             return self.value
         short = _wrap(goal - present)
-        if abs(short) > TRIM_DEADBAND_RAD:
-            rate = max(-TRIM_RATE_RAD_S, min(TRIM_RATE_RAD_S, TRIM_GAIN * short))
-            self.value = max(-self.limit, min(self.limit, self.value + rate * dt))
+        if abs(short) > TRIM_DEADBAND_RAD and now - self._still_since >= TRIM_SETTLE_S and now - self._corrected >= TRIM_WAIT_S:
+            self.value = max(-self.limit, min(self.limit, self.value + TRIM_SHARE * short))
+            self._corrected = now
         return self.value
 
 

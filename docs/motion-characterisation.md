@@ -34,3 +34,7 @@ development machine. The nine runs before that have samples only every 0.1 s and
 Pitch: 1 degree past to 4 short (gravity makes nose-down easy). Roll: 0.4 to 2.6 short going out, 4 to 6 coming back. Yaw: 3 to 6 short both ways
 (friction). Returning to 0 leaves each axis 2 to 6 degrees off on the side it came from. Now corrected at rest by `PoseTrim` (up to 8 degrees,
 dropped where the commanded pose would be within 4 mm of the body); `steptest ... --no-correct` measures without it.
+
+## The correction (2026-12-25, second version)
+Creeping at 10 degrees/s overshot by about 2 degrees (the motor answers about 0.14 s late) and going faster hunted. Now: once the motor has stopped,
+add 0.9 of the shortfall at once, wait 0.25 s, look again. Simulated: within 0.7 degrees in 0.5 to 0.8 s, overshoot at most 0.5.
