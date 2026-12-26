@@ -158,7 +158,7 @@ Telegram-style dependency review mostly falls away. It still needs a registry ro
   the less recently looked-at corner, 18.4 percent the other. It gravitates to the centre, occasionally glances at a corner and prefers the corner it
   looked at least recently, which reads as lively rather than staring.
   * Suggested refinements (not yet agreed): corners inset about 25 percent so they land on the object, the face box as "centre" for a person, picks on a
-    timer, the same dwell for every point since repeats favour the centre (operator, 2026-12-25; the box is smoothed), and a tunable exponent (`r^3` gives the centre about 69 percent). More points dilute the centre.
+    timer, the same dwell for every point since repeats favour the centre: 0.3 s plus two samples of 0 to 0.5 s (operator, 2026-12-25; the box is smoothed), and a tunable exponent (`r^3` gives the centre about 69 percent). More points dilute the centre.
   * A transient anchor always aims at the centre. The controller is seedable and has a test that the distribution and the ordering rule hold.
 * **Checked:** the daemon has its own face tracker (`/api/media/tracking/enable`), face only. The governor sits in front of whichever tracker is used.
 

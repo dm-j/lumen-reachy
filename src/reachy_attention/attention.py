@@ -54,7 +54,10 @@ class AttentionConfig:
     min_confidence: float = 0.4
     exponent: float = 2.0
     inset: float = 0.25  # corners are pulled this fraction inward so a glance lands on the object, not the empty corner of a box
-    dwell_s: tuple[float, float] = (1.0, 2.5)  # per pick, whichever point: centre picks often come in a row, so it gets the longer looks
+    # How long a pick lasts, whichever point: the constant plus two samples of 0..jitter (operator), so irregular but bunched round the mean,
+    # here 0.8 s. Centre picks often come in a row, so the centre gets the longer looks.
+    dwell_base_s: float = 0.3
+    dwell_jitter_s: float = 0.5
     object_dwell_s: tuple[float, float] = (6.0, 15.0)
     idle_after_s: float = 3.0
     primary_hold_s: float = 2.0
@@ -245,8 +248,7 @@ class AttentionController:
     def _gaze(self, focus: _Focus, box: Box, now: float, mode: str, cfg: AttentionConfig) -> Gaze:
         if now >= focus.point_until:
             focus.point = self._picker.pick()
-            lo, hi = cfg.dwell_s
-            focus.point_until = now + self._rng.uniform(lo, hi)
+            focus.point_until = now + cfg.dwell_base_s + self._rng.uniform(0.0, cfg.dwell_jitter_s) + self._rng.uniform(0.0, cfg.dwell_jitter_s)
         x, y = self._picker.point(focus.point, box)
         return Gaze(focus.track_id, x, y, mode, False)
 
