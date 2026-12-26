@@ -1,4 +1,5 @@
 import math
+import pytest
 from pathlib import Path
 
 from reachy_bridge.body import RobotBody
@@ -80,3 +81,34 @@ def test_point_still_works_after_a_flickering_thing_is_given_up_on():
         world.see([], head, 1.1 + i * 0.25)
     assert not world.find("succulent", 5.0)
     assert world.recall("Succulent", 5.0)[0].label == "succulent" and not world.recall("cup", 5.0)
+
+
+def test_it_faces_front_again_three_seconds_after_pointing_unless_told_to_stop():
+    from reachy_world.geometry import head_rotation
+    from reachy_world.memory import Sighting
+
+    def run(stop_at=None):
+        table = Clearance(ROOT / "limits" / "reachy_mini_head_body.clr")
+        g = Governor(PROFILE.limits, PROFILE.dt, PROFILE.stale_after_s, {n: 0.0 for n in PROFILE.limits}, 0.0, PROFILE.workspace_ok, table)
+        body = RobotBody(g, table, Camera.wireless(), lambda head, now: None, lambda s: None)
+        body.world.wanted = "cup"
+        body.world.see([Sighting("cup", 0.9, (0.45, 0.6, 0.55, 0.7))], head_rotation(60), 0.0)
+        body.point("1", "cup", None, None)
+        t, arrived, turned = 0.0, None, {}
+        while t < 30:
+            t += PROFILE.dt
+            body.step(t)
+            if body.poll():
+                arrived = t
+                turned = dict(g.positions)
+            if stop_at and arrived and abs(t - arrived - stop_at) < PROFILE.dt / 2:
+                body.hold()
+            if arrived and t - arrived < 2.9:
+                assert g.positions == pytest.approx(turned, abs=0.02)
+        return turned, g.positions
+
+    turned, end = run()
+    assert abs(math.degrees(turned["body_yaw"] + turned["head_yaw"])) > 45
+    assert all(abs(end[n]) < math.radians(0.5) for n in ("body_yaw", "head_yaw", "head_pitch"))
+    turned, end = run(stop_at=1.0)
+    assert end["body_yaw"] + end["head_yaw"] == pytest.approx(turned["body_yaw"] + turned["head_yaw"], abs=0.02)

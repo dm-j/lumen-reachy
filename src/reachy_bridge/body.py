@@ -18,6 +18,7 @@ from reachy_world.memory import Sighting, World
 from .eyes import InstantEyes
 
 See = Callable[[object, float], Optional[Sequence[Sighting]]]
+HOME_AFTER_S = 3.0  # after a find or a point, long enough to see where it looked; then face the front again
 
 
 class RobotBody:
@@ -29,6 +30,7 @@ class RobotBody:
         self.world = World(camera)
         self.ready, self.why = True, ""
         self.now = 0.0
+        self._home_at: Optional[float] = None
         self._done: list[dict] = []
         self._task: Optional[tuple[str, str, str, object]] = None  # (kind, id, what, Search or LookHere)
 
@@ -61,6 +63,9 @@ class RobotBody:
                 else:
                     self._done.append({"t": "point_done", "id": id_, "result": status, "text": what})
                 self._task = None
+                if status != "stopped":
+                    self._home_at = now + HOME_AFTER_S
+        self._go_home(now)
         search = self._task[3] if self._task and self._task[0] == "find" else None
         self.sight.look_around(search is None)  # a search takes its own pictures, when the view is still
         if search and search.request is not None and search.request != self._asked:
@@ -68,12 +73,28 @@ class RobotBody:
             self.sight.shoot(search.request)
         return self.governor.step(now)
 
+    def _go_home(self, now: float) -> None:
+        """Back to facing front, head level. The head is straightened before it turns: tipped and turned together can cut too close."""
+        g = self.governor
+        if self._home_at is None or now < self._home_at:
+            return
+        if g.tripped or self._task:
+            self._home_at = None
+            return
+        tipped = any(abs(g.positions[n]) > math.radians(3.0) for n in ("head_pitch", "head_roll"))
+        goal = {"head_pitch": 0.0, "head_roll": 0.0,
+                "head_yaw": g.positions["head_yaw"] if tipped else 0.0, "body_yaw": g.positions["body_yaw"] if tipped else 0.0}
+        g.set_targets(goal, now)
+        if not tipped and all(abs(g.positions[n]) < math.radians(0.3) and abs(g.velocities[n]) < math.radians(1.0) for n in goal):
+            self._home_at = None
+
     def poll(self) -> list[dict]:
         done, self._done = self._done, []
         return done
 
     def _end(self, result: str) -> None:
         """Drop what is running and say so. It must be dropped: a running task sets targets again and would move after a stop or hold."""
+        self._home_at = None  # nor go home afterwards
         if not self._task:
             return
         kind, id_, what, _ = self._task
