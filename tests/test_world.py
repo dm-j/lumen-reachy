@@ -50,7 +50,7 @@ def test_a_chair_is_still_there_after_looking_away():
     for t in range(1, 100):
         w.see([], away, float(t))
     assert w.belief(w.entries[chair], 100) > 0.75
-    assert w.describe(w.entries[chair], 120) == "chair, to your left, down, seen 2 minutes ago"
+    assert w.describe(w.entries[chair], 120) == "chair, on my left, down, seen 2 minutes ago"
     assert w.aim(w.entries[chair]) == pytest.approx((25, 10), abs=0.5)
 
 

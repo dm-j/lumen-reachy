@@ -161,7 +161,7 @@ class World:
 
     def describe(self, e: Entry, now: float) -> str:
         """For the model: from the robot's point of view, with how old and how sure."""
-        side = "ahead of you" if abs(e.az) < 10 else f"to your {'left' if e.az > 0 else 'right'}"
+        side = "ahead of me" if abs(e.az) < 10 else f"on my {'left' if e.az > 0 else 'right'}"
         height = "" if abs(e.el) < 10 else (", up" if e.el > 0 else ", down")
         belief = self.belief(e, now)
         sure = "" if belief >= 0.6 else (", may have moved" if belief >= 0.3 else ", very unsure")
