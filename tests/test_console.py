@@ -131,3 +131,20 @@ def test_list_shows_scores_and_the_threshold_can_be_changed():
     assert not body.world.entries
     command(body, "threshold lots", 3, said.append)
     assert "0.70" in said[-1]
+
+
+def test_without_a_noise_stop_the_status_says_so_and_reset_works():
+    from reachy_robot.body import HardwareBody
+    from reachy_robot.steptest import Deaf
+
+    table = Clearance(ROOT / "limits" / "reachy_mini_head_body.clr")
+    g = Governor(PROFILE.limits, PROFILE.dt, PROFILE.stale_after_s, {n: 0.0 for n in PROFILE.limits}, 0.0, PROFILE.workspace_ok, table)
+
+    class Eyes:
+        def shoot(self, n):
+            pass
+
+    body = HardwareBody(g, table, Camera.wireless(), Eyes(), Deaf())
+    assert body.status()["noise_stop"] == "absent"
+    g.trip("x")
+    assert body.reset() and not g.tripped

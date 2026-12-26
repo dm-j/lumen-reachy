@@ -67,4 +67,4 @@ Copied to `~/lumen-reachy` on the Pi and run with Pollen's apps environment (`PY
 ### Trying it on the robot (`reachy_robot.console`)
 `python -m reachy_robot.console --detector http://HOST:8765` on the robot wakes the head, takes typed commands (`find cup`, `find all chair`,
 `point cup`, `list`, `stop`, `reset`, `quit`) and puts the head to sleep on the way out. `python -m reachy_robot` is the same machinery behind the
-bridge, for a host, with the noise stop on.
+bridge, for a host. Both take `--noise-stop` for debugging.

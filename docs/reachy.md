@@ -81,7 +81,8 @@ the first run uses about half the limits, with a hand near the power.
     antenna limits.
   * The tilt cone check also looks only at targets; braking overshoot is absorbed by the padding (worst 32.4 degrees against a padded 30 and the documented 35) and a test holds
     it inside 35.
-* **S11. A latching noise stop, as an extra safeguard** (`src/reachy_governor/noise_stop.py`, `Governor.trip`). The operator, watching the robot, makes a loud noise and it
+* **S11. A latching noise stop, for development and debugging only** (operator, 2026-12-25: off unless asked for with `--noise-stop`; it is not
+  compatible with the robot speaking). What follows describes it when on. **A latching noise stop** (`src/reachy_governor/noise_stop.py`, `Governor.trip`). The operator, watching the robot, makes a loud noise and it
   stops. It runs on the Pi with no network in the loop. A trip is a **controlled deceleration** under all limits (not a wall, not a torque cut), it **latches** (targets are
   refused until a deliberate reset, which is allowed only once everything is at rest and resumes nothing), and it **fails closed**: a dead, silent or stalled microphone trips it, and
   an uncalibrated detector refuses to run. It is never the only safeguard; the power button stays the primary stop. The first real movement follows `docs/step-test.md`

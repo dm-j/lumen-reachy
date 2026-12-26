@@ -40,7 +40,7 @@ robot -> host   {"t":"welcome","v":1,"robot":"<name>","caps":{...},"limits_sha25
 * `limits_sha256` is the hash of the limits file the governor loaded. `verify` on the host compares it with the declared one and fails the check if it differs.
   The robot reports; it does not accept a new file from the host (S8).
 * **Startup order on the robot, before `welcome` is sent:** daemon healthy and loopback-only, `wake_up` finished, present pose read and inside the loaded
-  profile (the governor refuses an out-of-range start), microphone calibrated for the noise stop. If any step fails the bridge answers `welcome` with
+  profile (the governor refuses an out-of-range start), microphone calibrated for the noise stop when it is in use. If any step fails the bridge answers `welcome` with
   `"ready":false,"why":"<code>"` and accepts only `status`, `stop` and `ping`.
 * Both sides send `{"t":"ping","n":<int>}` at least every 1 s; the other answers `{"t":"pong","n":<same>}`. The host's pings are its heartbeat for principle 3.
 * Clocks: durations are relative (`ttl_s`, `after_s`). Timestamps are the sender's monotonic seconds and are never compared across machines.
@@ -102,8 +102,8 @@ Binary frames start with a 12-byte header: `magic "RB"`, `kind` (u8: 1 mic audio
 ## 7. Status and capabilities
 
 `caps`: `voices`, `expressions`, `max_frame_px`, `audio` (what the robot can do on the Pi: `vad`, `wake_word`, `stt`, `tts`), `signals` (names it can raise).
-`status`: `ready`, `why`, `mode`, `latched`, `limits_sha256`, `profile`, `guard_events` (**must be 0**), `rejected`, `late_ticks`, `noise_stop` (`ok`/`dead`/`uncalibrated`),
-`mic_muted`, `speaker_muted`, `temp_c`, `uptime_s`, `bridge`. The host's `verify` fails on `guard_events > 0` or `noise_stop != ok`.
+`status`: `ready`, `why`, `mode`, `latched`, `limits_sha256`, `profile`, `guard_events` (**must be 0**), `rejected`, `late_ticks`, `noise_stop` (`ok`/`dead`/`uncalibrated`/`absent`),
+`mic_muted`, `speaker_muted`, `temp_c`, `uptime_s`, `bridge`. The host's `verify` fails on `guard_events > 0`. The noise stop is a debugging safeguard and normally `absent`.
 
 ## 8. Stopping
 

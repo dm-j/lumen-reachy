@@ -22,7 +22,7 @@ class HardwareBody(RobotBody):
 
     def status(self) -> dict:
         s = super().status()
-        s["noise_stop"] = "uncalibrated" if self.ears.stop.threshold_dbfs is None else "ok"
+        s["noise_stop"] = "absent" if getattr(self.ears, "deaf", False) else ("uncalibrated" if self.ears.stop.threshold_dbfs is None else "ok")
         return s
 
     def caps(self) -> dict:

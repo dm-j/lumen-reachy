@@ -2,7 +2,7 @@
 
     python -m reachy_robot --detector http://HOST:8765 [--profile first_run] [--port 8770] [--allow-login you@example]
 
-The noise stop is on: it is how someone in the room stops a robot that a host is driving.
+`--noise-stop` adds the stop on a loud noise, a development and debugging safeguard (operator, 2026-12-25): it cannot live with speech.
 """
 from __future__ import annotations
 
@@ -26,11 +26,12 @@ def main() -> int:
     parser.add_argument("--profile", default="first_run", choices=("first_run", "padded"))
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--allow-login", default="")
+    parser.add_argument("--noise-stop", action="store_true", help="debugging: also stop on a loud noise")
     args = parser.parse_args()
     profile = load_profile(LIMITS, args.profile)
 
     def session(mini, lines) -> int:
-        rig = Rig(mini, profile, args.detector, noise_stop=True)
+        rig = Rig(mini, profile, args.detector, noise_stop=args.noise_stop)
         cfg = BridgeConfig(robot_name="reachy", profile=args.profile, limits_sha256=hashlib.sha256(LIMITS.read_bytes()).hexdigest())
         rig.start()
         print(f"ready on 127.0.0.1:{args.port}, profile {args.profile}; Ctrl-C ends", flush=True)
