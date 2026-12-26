@@ -1,6 +1,12 @@
-"""Everything, custom labels, and a second look at a face the picture cut off."""
+"""Everything, custom labels, pictures, and a second look at a face the picture cut off."""
+import base64
+import math
+from dataclasses import replace
+
+import pytest
+
 from reachy_bridge.sim import make_body
-from reachy_world import Sighting, bearing_to_pixel
+from reachy_world import Sighting, bearing_to_pixel, head_rotation
 from test_search import CAM, Sim
 
 
@@ -60,26 +66,56 @@ def test_a_cut_off_face_gets_a_higher_look():
     assert report.status == "found" and "Alex" in report.matches[0].description
 
 
-def test_a_picture_of_the_view_and_of_a_thing():
-    import base64
+class Camera_:
+    """A body whose pictures carry bytes, with a cup 40 degrees to the left."""
 
-    from reachy_bridge.eyes import Frame
+    def __init__(self):
+        from reachy_bridge.eyes import InstantEyes
+        from reachy_bridge.sim import make_see
 
-    body, _ = make_body()
-    seen = [Sighting("cup", 0.9, (0.4, 0.4, 0.5, 0.6))]
-    frame = Frame(seen, body.head(), 0.0, True, None, b"jpeg")
-    body._keep(frame, body.world.see(seen, frame.head, 0.0))
+        self.body, self.dt = make_body()
+        see = make_see(self.body.camera, [("cup", 40.0, -10.0, None)])
+        eyes = InstantEyes(see, fps=8.0)
+        real = eyes.poll
+        eyes.poll = lambda head, now: [(k, replace(v, jpeg=b"at %.1f" % v.captured) if k == "frame" else v) for k, v in real(head, now)]
+        self.body.sight = eyes
+        turned = head_rotation(40.0, 0.0)
+        self.body.world.see(see(turned, 0.0), turned, 0.0)
+        self.now = 0.0
 
-    def answer(what):
-        body.picture("p", what)
-        return body.poll()[0]
+    def run(self, seconds):
+        out = []
+        for _ in range(int(seconds / self.dt)):
+            self.now += self.dt
+            self.body.step(self.now)
+            out += self.body.poll()
+        return out
 
-    assert base64.b64decode(answer(None)["data"]) == b"jpeg"
-    got = answer("mug")
-    assert base64.b64decode(got["data"]) == b"jpeg" and "box 0.40,0.40,0.50,0.60" in got["text"]
-    assert answer("giraffe")["result"] == "failed"
-    body.now = 60.0
-    assert answer(None)["result"] == "failed"
+    def yaw(self):
+        p = self.body.governor.positions
+        return math.degrees(p["body_yaw"] + p["head_yaw"])
+
+
+def test_seeing_a_thing_turns_to_it_and_sends_a_picture_from_there():
+    c = Camera_()
+    c.body.picture("p", "cup")
+    [got] = c.run(2.5)
+    assert got["t"] == "picture" and got["result"] == "ok" and "It is at box" in got["text"]
+    assert float(base64.b64decode(got["data"]).split()[1]) > 0.3 and c.yaw() == pytest.approx(40, abs=4)
+    assert c.run(10) == [] and abs(c.yaw()) < 2  # one answer, then home
+
+
+def test_a_newer_request_and_a_stop_answer_once():
+    c = Camera_()
+    c.body.picture("a", "cup")
+    c.body.picture("b", None, 0.0, 0.0)
+    first = c.run(3)
+    assert [(m["id"], m["result"]) for m in first] == [("a", "failed"), ("b", "ok")] and all(m["t"] == "picture" for m in first)
+    c.body.halt()
+    c.body.poll()
+    c.body.picture("c", "cup")
+    [got] = c.body.poll()
+    assert got["id"] == "c" and got["result"] in ("ok", "failed") and "stopped" in got["text"]
 
 
 def test_rooms_and_whole_scene_boxes_are_not_things():

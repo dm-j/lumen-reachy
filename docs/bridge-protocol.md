@@ -168,4 +168,4 @@ Following is by place, not by face: the person nearest the last bearing, within 
 
 ## Pictures on request
 
-`picture` (`what` optional) answers `picture` with `result`, `text` and, when ok, `data`: the whole frame as a base64 JPEG, as taken. Without `what` it is the latest view (no older than 10 s); with it, the last frame that thing was seen in, and `text` gives its box as fractions, for the agent's image tools to zoom into. Pictures are held in the robot's memory only. Sent only when asked.
+`picture` (`what`, or `az` and `el`, all optional) is how the agent sees. With a thing or a direction the robot first turns there (a person becomes the anchor, as with `point`), then answers `picture` with the first sharp frame taken after arriving: `data` (base64 JPEG, as taken) and `text`, which gives the thing's box as fractions, or says it was not recognised there now. With neither, the latest view (no older than 10 s). If the robot is stopped it does not move and answers from the frame the thing was last seen in. One answer per request.

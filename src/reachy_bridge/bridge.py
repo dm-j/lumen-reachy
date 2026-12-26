@@ -31,7 +31,7 @@ class Body(Protocol):
     def find(self, id_: str, what: str, find_all: bool) -> None: ...          # 'find_done' follows from poll()
     def point(self, id_: str, what: str | None, az: float | None, el: float | None) -> None: ...   # 'point_done' follows from poll()
     def labels(self, id_: str, add: list, remove: list) -> None: ...   # 'labels_done' follows from poll()
-    def picture(self, id_: str, what: str | None) -> None: ...   # 'picture' follows from poll()
+    def picture(self, id_: str, what: str | None, az: float | None = None, el: float | None = None) -> None: ...   # 'picture' follows from poll()
     def poll(self) -> list[dict]: ...             # results of finds and points that have finished
     def expression(self, name: str) -> bool: ...
     def attend(self, mode: str) -> None: ...
@@ -211,10 +211,19 @@ class Bridge:
             b.labels(id_, *words)
             return []
         if t == "picture":
-            what = m.get("what")
+            what, az, el = m.get("what"), m.get("az"), m.get("el", 0)
+            number = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
             if what is not None and not (isinstance(what, str) and 0 < len(what.strip()) <= MAX_WHAT):
                 return [_err("bad_request", id_, "what is 1-64 characters")]
-            b.picture(id_, what.strip() if what else None)
+            if az is not None and not (what is None and number(az) and number(el) and abs(az) <= 180 and abs(el) <= 90):
+                return [_err("bad_request", id_, "give what, or az (-180..180) and el (-90..90), not both")]
+            if (what is not None or az is not None) and self.held and not self.latched:
+                self.held = False  # it will turn: the same as any other fresh movement
+                b.release_hold()
+            if az is None:
+                b.picture(id_, what.strip() if what else None)
+            else:
+                b.picture(id_, None, float(az), float(el))
             return []
         if t == "watch":
             return [{"t": "status", "id": id_, **b.status()}]

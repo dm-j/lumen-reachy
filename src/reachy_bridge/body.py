@@ -14,7 +14,7 @@ from reachy_governor.aim import LookHere
 from reachy_governor.clearance import Clearance
 from reachy_governor.governor import Governor
 from reachy_governor.search import Search
-from reachy_world.geometry import Camera, head_rotation
+from reachy_world.geometry import Camera, bearing_to_pixel, head_rotation
 from reachy_world.memory import PEOPLE, Sighting, World
 
 from .express import Library, Player
@@ -22,8 +22,13 @@ from .follow import FRONT, Anchor
 from .eyes import InstantEyes
 
 See = Callable[[object, float], Optional[Sequence[Sighting]]]
+FRESH_WAIT_S = 4.0  # for a picture after turning to something
 PICTURE_STALE_S = 10.0  # an older view is not "what I see now"
 HOME_AFTER_S = 3.0  # after looking at something, long enough to see it; then back to the anchor, or to the front
+
+
+def _box(box) -> str:
+    return ",".join(f"{v:.2f}" for v in box)
 
 
 class RobotBody:
@@ -39,6 +44,8 @@ class RobotBody:
         self.anchor: Optional[Anchor] = None  # the person being followed
         self._to_anchor = False  # the running task is a look at the anchor itself: no wait afterwards
         self.library: Optional[Library] = None
+        self._silent: Optional[str] = None  # the id of a turn whose answer is a picture: no separate report
+        self._show: Optional[dict] = None  # a picture owed once the robot has turned
         self._view: Optional[tuple[bytes, float]] = None  # the latest picture, and when it was taken
         self._seen_in: dict[int, tuple[bytes, tuple, float]] = {}  # entry id -> the picture it was last seen in, its box, when
         self._done: list[dict] = []
@@ -61,6 +68,7 @@ class RobotBody:
                 else:
                     ids = self.world.see(value.sightings, value.head, value.captured, value.sharp)
                 self._keep(value, ids)
+                self._show_frame(value, ids)
             elif search and event == "taken":
                 search.taken(value, now)
             elif search and event == "lost":
@@ -76,12 +84,21 @@ class RobotBody:
                         self._to_anchor, matches[0]["text"] = True, matches[0]["text"] + " (now following them; face az 0 to stop)"
                     self._done.append({"t": "find_done", "id": id_, "what": what, "result": report.status, "matches": matches})
                 elif kind == "point":
-                    self._done.append({"t": "point_done", "id": id_, "result": status, "text": what})
+                    if self._show and self._show["id"] == id_:  # answered with a picture instead
+                        self._show.update(arrived=now, text=f"turned to {what}: {status}")
+                    else:
+                        self._done.append({"t": "point_done", "id": id_, "result": status, "text": what})
                 self._task = None
                 if self.anchor and (kind == "express" or self._to_anchor):
                     self._home_at = None  # straight on to the anchor: this was not a glance elsewhere
                 elif status != "stopped" and kind != "express":  # an expression returns to where it began by itself
                     self._home_at = now + HOME_AFTER_S
+        if self._show and self._show["arrived"] is not None:
+            if now - self._show["arrived"] > FRESH_WAIT_S:
+                show, self._show = self._show, None
+                self._show_remembered(show["id"], show["entry"], "no new picture came")
+            elif self._home_at is not None:
+                self._home_at = max(self._home_at, now + 0.5)  # stay until the picture is taken
         if self.anchor:
             self._follow_step(now)
         else:
@@ -109,23 +126,63 @@ class RobotBody:
         for eid in [eid for eid in self._seen_in if eid not in known]:
             del self._seen_in[eid]
 
-    def picture(self, id_: str, what: Optional[str]) -> None:
-        """What the robot sees now, or the picture a thing was last seen in. Whole, as taken: looking closer is the agent's image tools' job."""
-        done = {"result": "failed", "text": "there is no recent picture"}
-        if what is None:
+    def picture(self, id_: str, what: Optional[str], az: Optional[float] = None, el: Optional[float] = None) -> None:
+        """Show what the robot sees. Asked about a thing or a direction, it turns there first and sends a picture taken once it has."""
+        self._end_show("superseded by a newer request")
+        if what is None and az is None:
             if self._view and self.now - self._view[1] <= PICTURE_STALE_S:
-                done = {"result": "ok", "text": "what I can see now", "data": self._view[0]}
-        else:
-            seen = [e for e in self.world.recall(what, self.now) if e.id in self._seen_in]
-            if seen:
-                jpeg, box, _ = self._seen_in[seen[0].id]
-                where = ",".join(f"{v:.2f}" for v in box)
-                done = {"result": "ok", "text": f"{self.world.describe(seen[0], self.now)}. It is at box {where} of this picture", "data": jpeg}
+                self._send_picture(id_, "what I can see now", self._view[0])
             else:
-                done = {"result": "failed", "text": f"there is no picture of anything called {what}"}
-        if "data" in done:
-            done["data"] = base64.b64encode(done["data"]).decode()
-        self._done.append({"t": "picture", "id": id_, **done})
+                self._done.append({"t": "picture", "id": id_, "result": "failed", "text": "there is no recent picture"})
+            return
+        entry = None
+        if what is not None and what.strip().lower() not in FRONT:
+            known = self.world.recall(what, self.now)
+            if not known:
+                self._done.append({"t": "picture", "id": id_, "result": "failed", "text": f"nothing called {what} is remembered"})
+                return
+            entry = known[0]
+        if self.governor.tripped:  # it cannot turn: what it saw before is better than nothing
+            self._show_remembered(id_, entry, "I am stopped and cannot turn")
+            return
+        self.point(id_, what, az, el)
+        self._silent = id_  # this turn is answered with the picture, never with point_done
+        self._show = {"id": id_, "entry": entry, "arrived": None, "text": ""}
+
+    def _send_picture(self, id_: str, text: str, jpeg: bytes) -> None:
+        self._done.append({"t": "picture", "id": id_, "result": "ok", "text": text, "data": base64.b64encode(jpeg).decode()})
+
+    def _show_remembered(self, id_: str, entry, why: str) -> None:
+        if entry is not None and entry.id in self._seen_in:
+            jpeg, box, captured = self._seen_in[entry.id]
+            self._send_picture(id_, f"{why}; this is from {self.now - captured:.0f} s ago. It is at box {_box(box)} of this picture", jpeg)
+        else:
+            self._done.append({"t": "picture", "id": id_, "result": "failed", "text": why})
+
+    def _end_show(self, why: str) -> None:
+        if self._show:
+            self._done.append({"t": "picture", "id": self._show["id"], "result": "failed", "text": why})
+            self._show = None
+
+    def _show_frame(self, frame, ids: list[int]) -> None:
+        """The first sharp picture taken after arriving is the answer."""
+        show = self._show
+        if not show or show["arrived"] is None or frame.jpeg is None or not frame.sharp or frame.captured < show["arrived"]:
+            return
+        text, entry = show["text"], show["entry"]
+        if entry is not None:
+            seen = [s.box for eid, s in zip(ids, frame.sightings) if eid == entry.id]
+            if seen:
+                text += f". It is at box {_box(seen[0])} of this picture"
+            else:
+                at = bearing_to_pixel(self.camera, frame.head, entry.az, entry.el, self.camera.max_radius())
+                text += ". I do not recognise it there now"
+                if at:
+                    text += f"; where it was is around {at[0] / self.camera.width:.2f},{at[1] / self.camera.height:.2f} of this picture"
+        self._show = None
+        self._send_picture(show["id"], text, frame.jpeg)
+        if not self.anchor:
+            self._home_at = self.now + HOME_AFTER_S
 
     def labels(self, id_: str, add: list, remove: list) -> None:
         """Ask the detector to change its custom labels. Off the control loop: the answer follows from poll()."""
@@ -185,6 +242,8 @@ class RobotBody:
 
     def _end(self, result: str) -> None:
         """Drop what is running and say so. It must be dropped: a running task sets targets again and would move after a stop or hold."""
+        if result == "stopped" or (self._task and self._show and self._task[1] == self._show["id"]):
+            self._end_show(result)
         self._to_anchor = False
         self._home_at = None  # nor go home afterwards
         if result == "stopped":
@@ -194,7 +253,7 @@ class RobotBody:
         kind, id_, what, _ = self._task
         if kind == "find":
             self._done.append({"t": "find_done", "id": id_, "what": what, "result": result, "matches": []})
-        elif kind == "point":
+        elif kind == "point" and id_ != self._silent:
             self._done.append({"t": "point_done", "id": id_, "result": result, "text": what})
         self._task = None
 
