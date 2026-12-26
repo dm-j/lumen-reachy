@@ -81,7 +81,7 @@ class RobotBody:
                     report = run.report
                     matches = [{"text": m.description, "az": round(m.az), "el": round(m.el), "seen_now": m.seen_now} for m in report.matches]
                     if report.status == "found" and not run.find_all and self._follow(what):
-                        self._to_anchor, matches[0]["text"] = True, matches[0]["text"] + " (now following them; face az 0 to stop)"
+                        self._to_anchor, matches[0]["text"] = True, matches[0]["text"] + " (now following them; look at robot:forward to stop)"
                     self._done.append({"t": "find_done", "id": id_, "what": what, "result": report.status, "matches": matches})
                 elif kind == "point":
                     if self._show and self._show["id"] == id_:  # answered with a picture instead
@@ -279,7 +279,7 @@ class RobotBody:
             az, el, text = known[0].az, known[0].el, self.world.describe(known[0], self.now)
             self._to_anchor = self._follow(what)
             if self._to_anchor:
-                text += " (now following them; face az 0 to stop)"
+                text += " (now following them; look at robot:forward to stop)"
         self._task = ("point", id_, text, LookHere(self.governor, self.table, self.camera, az, el))
 
     def halt(self) -> None:
