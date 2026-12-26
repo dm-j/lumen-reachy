@@ -47,6 +47,10 @@ class Detector:
     def detect(self, jpeg: bytes, keep: bool) -> list[dict]:
         return self._call("/detect?" + urllib.parse.urlencode({"keep": int(keep)}), jpeg)["detections"]
 
+    def labels(self, add: Optional[list] = None, remove: Optional[list] = None) -> dict:
+        body = json.dumps({"add": add or [], "remove": remove or []}).encode() if add or remove else None
+        return self._call("/labels", body)
+
     def people(self) -> list[str]:
         return [p["name"] for p in self._call("/people")["people"]]
 
@@ -60,9 +64,9 @@ def sightings(found: Sequence[dict], width: int, height: int) -> list[Sighting]:
     for d in found:
         x0, y0, x1, y1 = d["box"]
         name = d.get("name")
-        if not name and d["label"] in NOT_THINGS:
+        if not name and not d.get("custom") and d["label"] in NOT_THINGS:
             continue
-        out.append(Sighting("person" if name else d["label"], float(d["conf"]), (x0 / width, y0 / height, x1 / width, y1 / height), name))
+        out.append(Sighting("person" if name else d["label"], float(d["conf"]), (x0 / width, y0 / height, x1 / width, y1 / height), name, bool(d.get("custom"))))
     return out
 
 
@@ -90,6 +94,11 @@ class Eyes:
         """Call every control tick with the pose the robot is at."""
         with self._lock:
             self.poses.add(t, head)
+
+    def knows(self, what: str) -> bool:
+        """Is this a person the detector knows by face? (Known once a person has been in view during a search for them.)"""
+        want = what.strip().lower()
+        return any(want == n or want in n.split() for n in self._people)
 
     def want(self, what: Optional[str]) -> None:
         self._wanted = what.strip().lower() if what else None

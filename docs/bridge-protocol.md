@@ -159,3 +159,9 @@ Looking at a person (`point` at a person, or a `find` for one that finds them) m
 Let go: `point` with `what` = `forward` (or `ahead`, `front`, `neutral`, `nobody`), or with `az` 0 and `el` 0. `stop` and a hold also let go (`stop` also latches, as before).
 
 Following is by place, not by face: the person nearest the last bearing, within 25 degrees; after 3 s out of sight, a sole person in view. No pictures are kept for it, and two people who cross can be swapped.
+
+## Finding
+
+`find` with `what` = `everything` (or `anything`, `all`, `things`) sweeps the whole range and lists one of each kind seen, the surest first. When looking for a person and a picture cuts their head off, the search takes another look tipped up.
+
+`labels` (`add`, `remove`: up to 10 words each; both empty just lists) changes the detector's custom labels; `labels_done` answers with the list. A new word is found once the detector has rebuilt its model, under a minute.

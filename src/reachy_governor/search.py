@@ -16,10 +16,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from typing import Callable, Optional, Sequence
 
-from reachy_world.geometry import Camera
-from reachy_world.memory import Sighting, World
+from reachy_world.geometry import Camera, pixel_to_bearing
+from reachy_world.memory import EVERYTHING, PEOPLE, Sighting, World
 
 from .aim import LookHere
 from .clearance import Clearance
@@ -30,6 +30,10 @@ SHOTS = 2  # at each station
 SHOTS_AT_LAST_PLACE = 3  # enough misses for memory to stop believing it is there
 STATION_DEG = 55.0  # no further apart than this: the view is about 70 degrees wide
 DOWN_CLEARANCE_M = 0.006  # tipping down needs more room: the real head sags a few degrees further than told (2026-12-25)
+UP_DEG = 20.0  # for another look at someone whose head the picture cut off
+CUT = 0.02  # of the picture: a box starting this near the top is cut off
+HIGHER_LOOKS = 2  # in one search
+MOST = 10  # things listed by "find everything"
 PICTURE_S = 3.0  # a picture not taken in this long: blind
 ANSWER_S = 4.0  # an answer not back in this long: blind
 _AXES = ("body_yaw", "head_yaw", "head_pitch", "head_roll")
@@ -53,7 +57,15 @@ class Report:
 class Search:
     def __init__(self, governor: Governor, table: Clearance, camera: Camera, world: World, what: str, now: float, find_all: bool = False,
                  margin_m: float = 0.003) -> None:
+        self.everything = what.strip().lower() in EVERYTHING
+        find_all = find_all or self.everything
         self.governor, self.table, self.camera, self.world, self.what, self.find_all = governor, table, camera, world, what, find_all
+        self.person: Callable[[], bool] = lambda: what.strip().lower() in PEOPLE  # is it someone whose face matters?
+        self._higher: list[tuple[float, float]] = []  # stations to take before the next ordinary one
+        self._looked_higher: list[float] = []
+        self.up = 0.0  # furthest the head tips up, straight ahead, and keeps its distance
+        while self.up < UP_DEG and table(0.0, math.radians(-self.up - 1.0), 0.0) >= DOWN_CLEARANCE_M:
+            self.up += 1.0
         lim = {n: math.degrees(governor.usable(n)[1]) for n in ("body_yaw", "head_yaw")}
         head = 0.0  # furthest level turn of the head that keeps its distance
         while head + 1.0 <= lim["head_yaw"] and table(math.radians(head + 1.0), 0.0, 0.0) >= margin_m + 0.001:
@@ -97,6 +109,20 @@ class Search:
         wanted = {e.id for e in self.world.find(self.what, captured)}
         for eid in set(ids) & wanted:
             self._hits[eid] = self._hits.get(eid, 0) + 1
+        self._cut_off(sightings, head)
+
+    def _cut_off(self, sightings: Sequence[Sighting], head) -> None:
+        """Looking for someone, and a picture has a person with the top cut off and nobody it could name: look higher there."""
+        want = self.what.strip().lower()
+        if self.report or not self.up or not self.person() or any(want in (s.name or "").lower().split() + [(s.name or "").lower()] for s in sightings):
+            return
+        for s in sightings:
+            if s.label in PEOPLE and s.box[1] <= CUT and len(self._looked_higher) < HIGHER_LOOKS:
+                az, _ = pixel_to_bearing(self.camera, head, (s.box[0] + s.box[2]) / 2 * self.camera.width, self.camera.height / 2)
+                gaze = min(max(az, -self.body_max), self.body_max)  # the body alone turns there: the head only tips straight ahead
+                if all(abs(gaze - a) > STATION_DEG / 2 for a in self._looked_higher):
+                    self._looked_higher.append(gaze)
+                    self._higher.append((gaze, -self.up))
 
     def _confirmed(self) -> list[int]:
         return [eid for eid, n in self._hits.items() if n >= CONFIRM and eid in self.world.entries]
@@ -130,6 +156,10 @@ class Search:
         return [(start - 2 * start * i / steps, pitch) for i in range(steps + 1)]
 
     def _next_station(self, now: float) -> None:
+        if self._higher:
+            self._gaze, self._pitch = self._higher.pop(0)
+            self.phase, self._left, self._until = "moving", SHOTS, now + 30.0
+            return
         if not self._stations and not self._second_pass and self.down > 0.0:
             self._second_pass = True
             self._stations = self._plan(self.body_max, self.down)
@@ -144,7 +174,13 @@ class Search:
         seen = self._confirmed()
         entries = self.world.find(self.what, now)
         keep = [e for e in entries if e.id in seen]
-        if status in ("swept", "not_found"):
+        if self.everything and status in ("swept", "not_found"):  # one of each kind seen just now, the surest first
+            best: dict[str, object] = {}
+            for e in sorted(keep, key=lambda e: -e.score):
+                best.setdefault(e.name or e.label, e)
+            keep = list(best.values())[:MOST]
+            status = "swept" if keep else "not_found"
+        elif status in ("swept", "not_found"):
             status = "swept" if keep else "not_found"
             keep += [e for e in {e.id: e for e in self._known + entries}.values() if e.id not in seen]  # not seen again: say so
         self.report = Report(status, tuple(Match(e.id, self.world.describe(e, now), e.az, e.el, e.id in seen) for e in keep))
@@ -200,7 +236,9 @@ class Search:
                 self._next_station(now)  # the answers can follow
         elif self.phase == "waiting":
             g.set_targets(self._targets(), now)
-            if not self._unanswered:
+            if self._higher:
+                self._next_station(now)
+            elif not self._unanswered:
                 return self._finish("swept", now)
         elif self.phase == "turning_to_it":
             if self._look.update(now) != "moving" or now >= self._until:

@@ -6,6 +6,7 @@ returns the pose to command. No noise stop yet: that is the robot's audio thread
 from __future__ import annotations
 
 import math
+import threading
 from typing import Callable, Optional, Sequence
 
 from reachy_governor.aim import LookHere
@@ -13,7 +14,7 @@ from reachy_governor.clearance import Clearance
 from reachy_governor.governor import Governor
 from reachy_governor.search import Search
 from reachy_world.geometry import Camera, head_rotation
-from reachy_world.memory import Sighting, World
+from reachy_world.memory import PEOPLE, Sighting, World
 
 from .express import Library, Player
 from .follow import FRONT, Anchor
@@ -87,6 +88,27 @@ class RobotBody:
             self.sight.shoot(search.request)
         return self.governor.step(now)
 
+    def _is_person(self, what: str) -> bool:
+        known = self.world.recall(what, self.now)
+        return what.strip().lower() in PEOPLE or bool(known) and known[0].label == "person"
+
+    def labels(self, id_: str, add: list, remove: list) -> None:
+        """Ask the detector to change its custom labels. Off the control loop: the answer follows from poll()."""
+        detector = getattr(self.sight, "detector", None)
+
+        def ask() -> None:
+            try:
+                if detector is None:
+                    raise ValueError("there is no detector here")
+                got = detector.labels(add, remove)
+                done = {"result": "ok", "labels": got["labels"], "building": got["building"], "error": got["error"]}
+            except Exception as e:
+                reason = e.read().decode("utf-8", "replace") if hasattr(e, "read") else str(e)
+                done = {"result": "failed", "labels": [], "building": False, "error": reason[:200]}
+            self._done.append({"t": "labels_done", "id": id_, **done})
+
+        threading.Thread(target=ask, daemon=True).start()
+
     def _follow(self, what: str) -> bool:
         """Make this the anchor, if it is a person."""
         known = self.world.recall(what, self.now)
@@ -145,7 +167,9 @@ class RobotBody:
     def find(self, id_: str, what: str, find_all: bool) -> None:
         self._end("superseded")
         self._asked = None
-        self._task = ("find", id_, what, Search(self.governor, self.table, self.camera, self.world, what, self.now, find_all))
+        search = Search(self.governor, self.table, self.camera, self.world, what, self.now, find_all)
+        search.person = lambda: self._is_person(what)
+        self._task = ("find", id_, what, search)
 
     def point(self, id_: str, what: Optional[str], az: Optional[float], el: Optional[float]) -> None:
         self._end("superseded")
@@ -218,4 +242,4 @@ class RobotBody:
                 "noise_stop": "absent", "remembered": len(self.world.entries)}
 
     def caps(self) -> dict:
-        return {"voices": [], "expressions": self.library.offered if self.library else [], "audio": [], "signals": [], "max_frame_px": 0, "intents": ["say", "find", "point", "stop"]}
+        return {"voices": [], "expressions": self.library.offered if self.library else [], "audio": [], "signals": [], "max_frame_px": 0, "intents": ["say", "find", "point", "stop", "labels"]}

@@ -20,6 +20,9 @@ class HardwareBody(RobotBody):
             self.eyes.want(None)  # names need a kept picture: only while searching for someone
         return positions
 
+    def _is_person(self, what: str) -> bool:
+        return self.eyes.knows(what) or super()._is_person(what)
+
     def reset(self) -> bool:
         if not super().reset():
             return False
@@ -32,4 +35,4 @@ class HardwareBody(RobotBody):
         return s
 
     def caps(self) -> dict:
-        return {**super().caps(), "intents": ["find", "point", "expression", "stop"]}  # no speaker yet
+        return {**super().caps(), "intents": ["find", "point", "expression", "stop", "labels"]}  # no speaker yet

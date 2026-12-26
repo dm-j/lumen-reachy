@@ -17,6 +17,7 @@ GATE_DEG = 25.0  # further than this from where they were, between one picture a
 DEADBAND_DEG = 5.0  # smaller moves are a jumping box or a shifting seat: the head stays put
 LOST_S = 3.0
 FACE_AT = 0.2  # of the way down a person's box: look at the face, not the belly
+CUT, RAISE_DEG = 0.02, 10.0
 FRONT = ("forward", "ahead", "straight ahead", "front", "neutral", "nobody", "no one")  # "look at ..." these: let go
 
 
@@ -34,6 +35,8 @@ class Anchor:
             x0, y0, x1, y1 = s.box
             az, el = pixel_to_bearing(self.camera, head, (x0 + x1) / 2 * w, (y0 + FACE_AT * (y1 - y0)) * h)
             named = bool(s.name) and s.name == self.name
+            if y0 <= CUT:  # the picture cuts their head off: they reach higher than the box says
+                el += RAISE_DEG
             people.append((not named, angle_between(az, el, self.az, self.el), az, el, named))
         if not people:
             return

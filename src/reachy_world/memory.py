@@ -20,6 +20,7 @@ _ALIKE = (("chair", "armchair", "office chair", "swivel chair"), ("cup", "mug", 
           ("monitor", "computer monitor", "screen", "television"), ("table", "desk"), ("phone", "mobile phone", "smartphone"))
 PEOPLE = ("person", "man", "woman", "boy", "girl", "child")
 _GROUP = {label: group[0] for group in (*_ALIKE, PEOPLE) for label in group}
+EVERYTHING = ("everything", "anything", "all", "things")  # "find everything": whatever there is
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ class Sighting:
     confidence: float
     box: Box
     name: Optional[str] = None
+    asked: bool = False  # one of the detector's custom labels: somebody asked for it by name
 
 
 @dataclass
@@ -163,7 +165,7 @@ class World:
 
     def _needed(self, s: Sighting) -> float:
         want = self.wanted
-        asked = want and (_GROUP.get(want, want) == _GROUP.get(s.label, s.label) or want in (s.name or "").lower().split() + [(s.name or "").lower()])
+        asked = s.asked or want and want not in EVERYTHING and (_GROUP.get(want, want) == _GROUP.get(s.label, s.label) or want in (s.name or "").lower().split() + [(s.name or "").lower()])
         return self.config.min_wanted_confidence if asked else self.config.min_confidence
 
     def recall(self, what: str, now: float) -> list[Entry]:
@@ -172,7 +174,10 @@ class World:
 
     def _matching(self, what: str, entries) -> list[Entry]:
         want = what.strip().lower()
-        return [e for e in entries if _GROUP.get(want, want) == _GROUP.get(e.label, e.label) or (e.name or "").lower() == want]
+        if want in EVERYTHING:
+            return list(entries)
+        return [e for e in entries if _GROUP.get(want, want) == _GROUP.get(e.label, e.label) or (e.name or "").lower() == want
+                or e.label.endswith(" " + want)]  # "plant" finds a "potted plant"
 
     def find(self, what: str, now: float) -> list[Entry]:
         """Entries with this label (or one alike) or this person's name, most believed first."""
