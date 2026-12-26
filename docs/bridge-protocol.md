@@ -168,4 +168,4 @@ Following is by place, not by face: the person nearest the last bearing, within 
 
 ## Pictures on request
 
-`picture` (`what` optional) answers `picture` with `result`, `text` and, when ok, `data`: a base64 JPEG, longest side 1024. Without `what` it is the latest view (no older than 10 s); with it, that thing cut from the last picture it was seen in. Pictures are held in the robot's memory only; the detector cuts them and keeps nothing. Sent only when asked.
+`picture` (`what` optional) answers `picture` with `result`, `text` and, when ok, `data`: the whole frame as a base64 JPEG, as taken. Without `what` it is the latest view (no older than 10 s); with it, the last frame that thing was seen in, and `text` gives its box as fractions, for the agent's image tools to zoom into. Pictures are held in the robot's memory only. Sent only when asked.

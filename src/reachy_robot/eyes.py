@@ -47,11 +47,6 @@ class Detector:
     def detect(self, jpeg: bytes, keep: bool) -> list[dict]:
         return self._call("/detect?" + urllib.parse.urlencode({"keep": int(keep)}), jpeg)["detections"]
 
-    def crop(self, jpeg: bytes, box: tuple, longest: int = 1024) -> bytes:
-        query = urllib.parse.urlencode({"box": ",".join(f"{v:.4f}" for v in box), "max": longest})
-        with urllib.request.urlopen(urllib.request.Request(f"{self.url}/crop?{query}", data=jpeg), timeout=self.timeout) as r:
-            return r.read()
-
     def labels(self, add: Optional[list] = None, remove: Optional[list] = None) -> dict:
         body = json.dumps({"add": add or [], "remove": remove or []}).encode() if add or remove else None
         return self._call("/labels", body)
