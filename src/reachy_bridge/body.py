@@ -91,7 +91,7 @@ class RobotBody:
         self._end("superseded")
         text = what or f"{az:.0f} across, {el:.0f} up"
         if what is not None:
-            known = self.world.find(what, self.now)
+            known = self.world.recall(what, self.now)
             if not known:
                 self._done.append({"t": "point_done", "id": id_, "result": "unknown", "text": f"nothing called {what} is remembered"})
                 return

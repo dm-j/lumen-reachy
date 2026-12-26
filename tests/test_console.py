@@ -67,3 +67,16 @@ def test_only_what_was_asked_for_is_remembered_on_weak_evidence():
     world.wanted = "cup"
     world.see(seen, head_rotation(), 2.0)
     assert len(world.entries) == 1
+
+
+def test_point_still_works_after_a_flickering_thing_is_given_up_on():
+    from reachy_world.geometry import head_rotation
+    from reachy_world.memory import Sighting, World
+
+    world, head = World(Camera.wireless()), head_rotation()
+    world.wanted = "succulent"
+    world.see([Sighting("succulent", 0.4, (0.45, 0.45, 0.55, 0.55))], head, 1.0)
+    for i in range(12):
+        world.see([], head, 1.1 + i * 0.25)
+    assert not world.find("succulent", 5.0)
+    assert world.recall("Succulent", 5.0)[0].label == "succulent" and not world.recall("cup", 5.0)

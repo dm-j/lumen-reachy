@@ -82,6 +82,7 @@ class World:
         self.camera, self.config = camera, config
         self.wanted = ""  # what is being looked for, lower case
         self.entries: dict[int, Entry] = {}
+        self.gone: dict[tuple, Entry] = {}  # forgotten, by (label, name)
         self._next = 1
         self._radius = camera.max_radius()
 
@@ -153,18 +154,25 @@ class World:
 
     def forget(self, now: float) -> None:
         for eid in [eid for eid, e in self.entries.items() if self.belief(e, now) < self.config.forget_below]:
-            del self.entries[eid]
+            e = self.entries.pop(eid)
+            self.gone[(e.label, e.name)] = e  # no longer believed, but we still know where it was
 
     def _needed(self, s: Sighting) -> float:
         want = self.wanted
         asked = want and (_GROUP.get(want, want) == _GROUP.get(s.label, s.label) or want in (s.name or "").lower().split() + [(s.name or "").lower()])
         return self.config.min_wanted_confidence if asked else self.config.min_confidence
 
+    def recall(self, what: str, now: float) -> list[Entry]:
+        """`find`, or else what was once seen and has since been given up on: for pointing at where it last was."""
+        return self.find(what, now) or sorted(self._matching(what, self.gone.values()), key=lambda e: -e.last_seen)
+
+    def _matching(self, what: str, entries) -> list[Entry]:
+        want = what.strip().lower()
+        return [e for e in entries if _GROUP.get(want, want) == _GROUP.get(e.label, e.label) or (e.name or "").lower() == want]
+
     def find(self, what: str, now: float) -> list[Entry]:
         """Entries with this label (or one alike) or this person's name, most believed first."""
-        want = what.strip().lower()
-        hits = [e for e in self.entries.values() if _GROUP.get(want, want) == _GROUP.get(e.label, e.label) or (e.name or "").lower() == want]
-        return sorted(hits, key=lambda e: -self.belief(e, now))
+        return sorted(self._matching(what, self.entries.values()), key=lambda e: -self.belief(e, now))
 
     def describe(self, e: Entry, now: float) -> str:
         """For the model: from the robot's point of view, with how old and how sure."""
