@@ -108,7 +108,7 @@ def test_the_sweep_starts_at_the_nearer_end_and_covers_everything(side):
     assert max(sim.gaze) > 118 and min(sim.gaze) < -118  # plus half the view: about 160 either side
     low = [g for p, g in sim.path if p > 0]
     assert low[0] * side < 0 < low[-1] * side, "there, then back the other way"
-    assert max(low) > 85 and min(low) < -85 and max(sim.pitch) > 22 and took < 45
+    assert max(low) > 85 and min(low) < -85 and max(sim.pitch) > 19 and took < 45
     assert sim.shots >= 2 * 11 and max(sim.still) < math.radians(3.0), "every picture is taken holding still"
 
 

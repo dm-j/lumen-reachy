@@ -136,7 +136,7 @@ def run_awake(lines: Lines, session: Callable) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="reachy_robot.console")
     parser.add_argument("--detector", required=True)
-    parser.add_argument("--profile", default="first_run", choices=("first_run", "padded"))
+    parser.add_argument("--profile", default="fast", choices=("first_run", "padded", "fast"))
     parser.add_argument("--noise-stop", action="store_true", help="also stop on a loud noise")
     args = parser.parse_args()
     from .rig import LIMITS, Rig

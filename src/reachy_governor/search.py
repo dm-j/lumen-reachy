@@ -29,6 +29,7 @@ CONFIRM = 2  # pictures
 SHOTS = 2  # at each station
 SHOTS_AT_LAST_PLACE = 3  # enough misses for memory to stop believing it is there
 STATION_DEG = 55.0  # no further apart than this: the view is about 70 degrees wide
+DOWN_CLEARANCE_M = 0.006  # tipping down needs more room: the real head sags a few degrees further than told (2026-12-25)
 PICTURE_S = 3.0  # a picture not taken in this long: blind
 ANSWER_S = 4.0  # an answer not back in this long: blind
 _AXES = ("body_yaw", "head_yaw", "head_pitch", "head_roll")
@@ -59,7 +60,7 @@ class Search:
             head += 1.0
         self.body_max, self.extent = lim["body_yaw"], lim["body_yaw"] + head
         down = 0.0  # furthest the head tips down, straight ahead, and keeps its distance
-        while down + 1.0 <= math.degrees(governor.usable("head_pitch")[1]) and table(0.0, math.radians(down + 1.0), 0.0) >= margin_m + 0.001:
+        while down + 1.0 <= math.degrees(governor.usable("head_pitch")[1]) and table(0.0, math.radians(down + 1.0), 0.0) >= DOWN_CLEARANCE_M:
             down += 1.0
         self.down = down
         self.phase = "here"

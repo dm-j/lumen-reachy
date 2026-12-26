@@ -107,7 +107,7 @@
           "vmax": 80,
           "amax": 300,
           "jmax": 2400,
-          "source": "padded with the body at 80 deg/s, for the step test only (operator, 2026-12-25, after watching 60). Acceleration raised a little (240 to 300, jerk 1800 to 2400) at the operator's request; about 84 degrees either side is usable."
+          "source": "padded with the body at 80 deg/s (operator, 2026-12-25, after watching 60; the console's default the same day, on finding first_run extremely cautious). Acceleration raised a little (240 to 300, jerk 1800 to 2400) at the operator's request; about 84 degrees either side is usable."
         },
         "antenna_left": {
           "lo": -45,
