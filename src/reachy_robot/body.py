@@ -14,6 +14,12 @@ class HardwareBody(RobotBody):
         self.eyes.want(what)
         super().find(id_, what, find_all)
 
+    def step(self, now: float) -> dict[str, float]:
+        positions = super().step(now)
+        if not (self._task and self._task[0] == "find"):
+            self.eyes.want(None)  # names need a kept picture: only while searching for someone
+        return positions
+
     def reset(self) -> bool:
         if not super().reset():
             return False

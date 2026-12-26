@@ -18,7 +18,8 @@ Box = tuple[float, float, float, float]  # x0, y0, x1, y1, normalised 0..1, y do
 
 _ALIKE = (("chair", "armchair", "office chair", "swivel chair"), ("cup", "mug", "coffee cup"), ("couch", "sofa"),
           ("monitor", "computer monitor", "screen", "television"), ("table", "desk"), ("phone", "mobile phone", "smartphone"))
-_GROUP = {label: group[0] for group in _ALIKE for label in group}
+PEOPLE = ("person", "man", "woman", "boy", "girl", "child")
+_GROUP = {label: group[0] for group in (*_ALIKE, PEOPLE) for label in group}
 
 
 @dataclass(frozen=True)

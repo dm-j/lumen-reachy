@@ -151,3 +151,11 @@ Binary frames start with a 12-byte header: `magic "RB"`, `kind` (u8: 1 mic audio
 * Whether the headers in section 1 survive the WebSocket upgrade under `tailscale serve`.
 * Whether a person arriving is an event to Lumen, and whether the face holds still while someone speaks (reachy.md section 9).
 * The exact `silence_stop_s`, `look_min_gap_s` and `hb_timeout_s`, to tune on the simulator first.
+
+## Following (the primary anchor)
+
+Looking at a person (`point` at a person, or a `find` for one that finds them) makes them the anchor: the robot keeps facing them. Looking at anything else is a glance: it looks, waits `HOME_AFTER_S` (3 s), and returns to the anchor, or to the front if there is none. An expression returns to the anchor at once. Another person replaces the anchor.
+
+Let go: `point` with `what` = `forward` (or `ahead`, `front`, `neutral`, `nobody`), or with `az` 0 and `el` 0. `stop` and a hold also let go (`stop` also latches, as before).
+
+Following is by place, not by face: the person nearest the last bearing, within 25 degrees; after 3 s out of sight, a sole person in view. No pictures are kept for it, and two people who cross can be swapped.

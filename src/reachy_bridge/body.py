@@ -16,10 +16,11 @@ from reachy_world.geometry import Camera, head_rotation
 from reachy_world.memory import Sighting, World
 
 from .express import Library, Player
+from .follow import FRONT, Anchor
 from .eyes import InstantEyes
 
 See = Callable[[object, float], Optional[Sequence[Sighting]]]
-HOME_AFTER_S = 3.0  # after a find or a point, long enough to see where it looked; then face the front again
+HOME_AFTER_S = 3.0  # after looking at something, long enough to see it; then back to the anchor, or to the front
 
 
 class RobotBody:
@@ -32,6 +33,8 @@ class RobotBody:
         self.ready, self.why = True, ""
         self.now = 0.0
         self._home_at: Optional[float] = None
+        self.anchor: Optional[Anchor] = None  # the person being followed
+        self._to_anchor = False  # the running task is a look at the anchor itself: no wait afterwards
         self.library: Optional[Library] = None
         self._done: list[dict] = []
         self._task: Optional[tuple[str, str, str, object]] = None  # (kind, id, what, Search or LookHere)
@@ -46,6 +49,8 @@ class RobotBody:
         search = self._task[3] if self._task and self._task[0] == "find" else None
         for event, value in self.sight.poll(self.head(), now):
             if event == "frame":
+                if self.anchor:
+                    self.anchor.see(value.sightings, value.head, value.captured)
                 if search:
                     search.observe(value.sightings, value.head, value.captured, value.sharp, value.shot)
                 else:
@@ -60,20 +65,47 @@ class RobotBody:
             if status not in ("searching", "moving"):
                 if kind == "find":
                     report = run.report
-                    self._done.append({"t": "find_done", "id": id_, "what": what, "result": report.status, "matches": [
-                        {"text": m.description, "az": round(m.az), "el": round(m.el), "seen_now": m.seen_now} for m in report.matches]})
+                    matches = [{"text": m.description, "az": round(m.az), "el": round(m.el), "seen_now": m.seen_now} for m in report.matches]
+                    if report.status == "found" and not run.find_all and self._follow(what):
+                        self._to_anchor, matches[0]["text"] = True, matches[0]["text"] + " (now following them; look at az 0 to stop)"
+                    self._done.append({"t": "find_done", "id": id_, "what": what, "result": report.status, "matches": matches})
                 elif kind == "point":
                     self._done.append({"t": "point_done", "id": id_, "result": status, "text": what})
                 self._task = None
-                if status != "stopped" and kind != "express":  # an expression returns to where it began by itself
+                if self.anchor and (kind == "express" or self._to_anchor):
+                    self._home_at = None  # straight on to the anchor: this was not a glance elsewhere
+                elif status != "stopped" and kind != "express":  # an expression returns to where it began by itself
                     self._home_at = now + HOME_AFTER_S
-        self._go_home(now)
+        if self.anchor:
+            self._follow_step(now)
+        else:
+            self._go_home(now)
         search = self._task[3] if self._task and self._task[0] == "find" else None
         self.sight.look_around(search is None and not self.performing)  # a search takes its own pictures, when the view is still
         if search and search.request is not None and search.request != self._asked:
             self._asked = search.request
             self.sight.shoot(search.request)
         return self.governor.step(now)
+
+    def _follow(self, what: str) -> bool:
+        """Make this the anchor, if it is a person."""
+        known = self.world.recall(what, self.now)
+        if not known or known[0].label != "person":
+            return False
+        e = known[0]
+        self.anchor = Anchor(self.camera, e.name, e.az, e.el, self.now)
+        return True
+
+    def _follow_step(self, now: float) -> None:
+        """When nothing else has the head, and whatever was looked at has had its moment: back to the anchor."""
+        if self.governor.tripped:
+            self.anchor = None
+            return
+        if self._task or (self._home_at is not None and now < self._home_at):
+            self.anchor.interrupt()
+            return
+        self._home_at = None
+        self.anchor.update(self.governor, self.table, now)
 
     def _go_home(self, now: float) -> None:
         """Back to facing front, head level. The head is straightened before it turns: tipped and turned together can cut too close."""
@@ -96,7 +128,10 @@ class RobotBody:
 
     def _end(self, result: str) -> None:
         """Drop what is running and say so. It must be dropped: a running task sets targets again and would move after a stop or hold."""
+        self._to_anchor = False
         self._home_at = None  # nor go home afterwards
+        if result == "stopped":
+            self.anchor = None
         if not self._task:
             return
         kind, id_, what, _ = self._task
@@ -115,12 +150,18 @@ class RobotBody:
     def point(self, id_: str, what: Optional[str], az: Optional[float], el: Optional[float]) -> None:
         self._end("superseded")
         text = what or f"{az:.0f} across, {el:.0f} up"
+        front = what.strip().lower() in FRONT if what is not None else az == 0 and el == 0
+        if front:  # let go of whoever is being followed
+            self.anchor, what, az, el, text = None, None, 0.0, 0.0, "straight ahead"
         if what is not None:
             known = self.world.recall(what, self.now)
             if not known:
                 self._done.append({"t": "point_done", "id": id_, "result": "unknown", "text": f"nothing called {what} is remembered"})
                 return
             az, el, text = known[0].az, known[0].el, self.world.describe(known[0], self.now)
+            self._to_anchor = self._follow(what)
+            if self._to_anchor:
+                text += " (now following them; look at az 0 to stop)"
         self._task = ("point", id_, text, LookHere(self.governor, self.table, self.camera, az, el))
 
     def halt(self) -> None:
@@ -173,7 +214,7 @@ class RobotBody:
     def status(self) -> dict:
         g = self.governor
         busy = self._task[0] if self._task else None
-        return {"mode": "tripped" if g.tripped else (busy or "idle"), "guard_events": g.guard_events, "rejected": g.rejected,
+        return {"mode": "tripped" if g.tripped else (busy or ("following" if self.anchor else "idle")), "guard_events": g.guard_events, "rejected": g.rejected,
                 "noise_stop": "absent", "remembered": len(self.world.entries)}
 
     def caps(self) -> dict:

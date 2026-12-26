@@ -16,7 +16,7 @@ from typing import Callable
 
 from reachy_governor.limits import load_profile
 
-HELP = "find <thing or name> | find all <thing> | point <thing> | list | express [name] | threshold <0.2-0.95> | stop | reset | quit"
+HELP = "find <thing or name> | find all <thing> | point <thing, person or forward> | list | express [name] | threshold <0.2-0.95> | stop | reset | quit"
 
 
 class Lines:
