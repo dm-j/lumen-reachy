@@ -27,6 +27,7 @@ HEAD_FROM_CAMERA: Matrix = ((0.0, 0.0, 1.0), (-1.0, 0.0, 0.0), (0.0, -1.0, 0.0))
 _WIRELESS_K = (1942.2627885868615, 1939.1616353790337, 2316.3799201486063, 1285.0119532534134)  # fx, fy, cx, cy on the 4608x2592 sensor
 _WIRELESS_D = (-1.2851617689670671, 0.9313270874670934, -0.0008573330485092698, 0.0005203732230589112, -0.07929089938673839,
                -1.2369194088623883, 0.825886806712851, -0.014028218838688168)  # k1 k2 p1 p2 k3 k4 k5 k6
+_WIRELESS_FOCAL_MEASURED = 1.13  # the real robot's picture moves this much more than _WIRELESS_K says (docs/camera-measurement.md)
 _WIRELESS_CROP = (768, 432, 3072, 1728)  # the part of the sensor the daemon's 1280x720 stream shows
 
 
@@ -46,7 +47,8 @@ class Camera:
         fx, fy, cx, cy = _WIRELESS_K
         x, y, w, h = _WIRELESS_CROP
         sx, sy = width / w, height / h
-        return cls(width, height, fx * sx, fy * sy, (cx - x) * sx, (cy - y) * sy, _WIRELESS_D)
+        k = _WIRELESS_FOCAL_MEASURED
+        return cls(width, height, fx * sx * k, fy * sy * k, (cx - x) * sx, (cy - y) * sy, _WIRELESS_D)
 
     def distort(self, x: float, y: float) -> tuple[float, float]:
         k1, k2, p1, p2, k3, k4, k5, k6 = (tuple(self.distortion) + (0.0,) * 8)[:8]

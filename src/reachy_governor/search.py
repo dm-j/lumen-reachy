@@ -28,7 +28,7 @@ from .governor import Governor
 CONFIRM = 2  # pictures
 SHOTS = 2  # at each station
 SHOTS_AT_LAST_PLACE = 3  # enough misses for memory to stop believing it is there
-STATION_DEG = 55.0  # no further apart than this: the view is about 77 degrees wide
+STATION_DEG = 55.0  # no further apart than this: the view is about 70 degrees wide
 PICTURE_S = 3.0  # a picture not taken in this long: blind
 ANSWER_S = 4.0  # an answer not back in this long: blind
 _AXES = ("body_yaw", "head_yaw", "head_pitch", "head_roll")
