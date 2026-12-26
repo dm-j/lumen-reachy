@@ -1,5 +1,6 @@
 """Attention controller: the point list's odds and ordering rule, the anchors, their priorities, and determinism."""
 
+import math
 import random
 
 import pytest
@@ -310,3 +311,13 @@ def test_the_same_seed_gives_the_same_gaze_sequence():
 
     assert run(42) == run(42)
     assert run(42) != run(43)
+
+
+def test_a_glance_at_something_small_is_still_big_enough_to_see():
+    p = PointPicker(random.Random(0), inset=0.25, min_glance_deg=4.0, view_deg=(70.0, 43.0))
+    small = (0.50, 0.50, 0.52, 0.52)
+    for corner, side in (("top_left", -1), ("top_right", 1)):
+        x, y = p.point(corner, small)
+        assert math.hypot((x - 0.51) * 70, (y - 0.51) * 43) == pytest.approx(4.0) and (x - 0.51) * side > 0 and y < 0.51
+    big = (0.2, 0.2, 0.6, 0.8)
+    assert p.point("top_left", big) == pytest.approx((0.3, 0.35))  # already further than that: unchanged

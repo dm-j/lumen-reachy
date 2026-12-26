@@ -54,6 +54,8 @@ class AttentionConfig:
     min_confidence: float = 0.4
     exponent: float = 2.0
     inset: float = 0.25  # corners are pulled this fraction inward so a glance lands on the object, not the empty corner of a box
+    min_glance_deg: float = 4.0  # a corner is at least this far from the centre, so a small or distant thing still gets a visible glance
+    view_deg: tuple[float, float] = (70.0, 43.0)  # what the picture spans across and down, to turn box fractions into degrees
     # How long a pick lasts, whichever point: the constant plus two samples of 0..jitter (operator), so irregular but bunched round the mean,
     # here 0.8 s. Centre picks often come in a row, so the centre gets the longer looks.
     dwell_base_s: float = 0.3
@@ -73,10 +75,12 @@ class AttentionConfig:
 class PointPicker:
     """The operator's weighted point list. See the module docstring."""
 
-    def __init__(self, rng: random.Random, exponent: float = 2.0, inset: float = 0.25) -> None:
+    def __init__(self, rng: random.Random, exponent: float = 2.0, inset: float = 0.25, min_glance_deg: float = 0.0,
+                 view_deg: tuple[float, float] = (70.0, 43.0)) -> None:
         if exponent <= 0 or not 0 <= inset < 0.5:
             raise ValueError("exponent must be positive and inset in [0, 0.5)")
         self._rng, self.exponent, self.inset = rng, exponent, inset
+        self.min_glance_deg, self.view_deg = min_glance_deg, view_deg
         self.order = ["center", "top_left", "top_right"]
 
     def pick(self) -> str:
@@ -91,11 +95,15 @@ class PointPicker:
         w, h = x1 - x0, y1 - y0
         if name == "center":
             return (x0 + w / 2.0, y0 + h / 2.0)
-        if name == "top_left":
-            return (x0 + self.inset * w, y0 + self.inset * h)
-        if name == "top_right":
-            return (x1 - self.inset * w, y0 + self.inset * h)
-        raise ValueError(name)
+        if name not in ("top_left", "top_right"):
+            raise ValueError(name)
+        cx, cy = x0 + w / 2.0, y0 + h / 2.0
+        dx = (self.inset - 0.5) * w * (1.0 if name == "top_left" else -1.0)
+        dy = (self.inset - 0.5) * h
+        far = math.hypot(dx * self.view_deg[0], dy * self.view_deg[1])
+        if 0.0 < far < self.min_glance_deg:  # too small to see: go further the same way, past the box if need be
+            dx, dy = dx * self.min_glance_deg / far, dy * self.min_glance_deg / far
+        return (min(max(cx + dx, 0.0), 1.0), min(max(cy + dy, 0.0), 1.0))
 
 
 @dataclass
@@ -112,7 +120,7 @@ class AttentionController:
     def __init__(self, rng: random.Random, config: AttentionConfig = AttentionConfig()) -> None:
         self.cfg = config
         self._rng = rng
-        self._picker = PointPicker(rng, config.exponent, config.inset)
+        self._picker = PointPicker(rng, config.exponent, config.inset, config.min_glance_deg, config.view_deg)
         self._halted = False
         self._latest: dict[int, Detection] = {}
         self._primary: Optional[_Focus] = None
