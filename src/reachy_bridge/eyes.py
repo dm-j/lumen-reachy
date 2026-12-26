@@ -18,6 +18,7 @@ class Frame:
     captured: float
     sharp: bool = True
     shot: Optional[int] = None  # the picture that was asked for, if it was
+    jpeg: Optional[bytes] = None  # kept in memory, for showing what was seen
 
 
 class InstantEyes:

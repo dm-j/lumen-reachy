@@ -165,3 +165,7 @@ Following is by place, not by face: the person nearest the last bearing, within 
 `find` with `what` = `everything` (or `anything`, `all`, `things`) sweeps the whole range and lists one of each kind seen, the surest first. When looking for a person and a picture cuts their head off, the search takes another look tipped up.
 
 `labels` (`add`, `remove`: up to 10 words each; both empty just lists) changes the detector's custom labels; `labels_done` answers with the list. A new word is found once the detector has rebuilt its model, under a minute.
+
+## Pictures on request
+
+`picture` (`what` optional) answers `picture` with `result`, `text` and, when ok, `data`: a base64 JPEG, longest side 1024. Without `what` it is the latest view (no older than 10 s); with it, that thing cut from the last picture it was seen in. Pictures are held in the robot's memory only; the detector cuts them and keeps nothing. Sent only when asked.

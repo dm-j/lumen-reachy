@@ -103,13 +103,14 @@ class Search:
     def lost(self, shot: int) -> None:
         self._unanswered.pop(shot, None)
 
-    def observe(self, sightings: Sequence[Sighting], head, captured: float, sharp: bool = True, shot: Optional[int] = None) -> None:
+    def observe(self, sightings: Sequence[Sighting], head, captured: float, sharp: bool = True, shot: Optional[int] = None) -> list[int]:
         self._unanswered.pop(shot, None)
         ids = self.world.see(sightings, head, captured, sharp)
         wanted = {e.id for e in self.world.find(self.what, captured)}
         for eid in set(ids) & wanted:
             self._hits[eid] = self._hits.get(eid, 0) + 1
         self._cut_off(sightings, head)
+        return ids
 
     def _cut_off(self, sightings: Sequence[Sighting], head) -> None:
         """Looking for someone, and a picture has a person with the top cut off and nobody it could name: look higher there."""

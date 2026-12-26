@@ -58,3 +58,46 @@ def test_a_cut_off_face_gets_a_higher_look():
     finally:
         search.Search.__init__ = real
     assert report.status == "found" and "Alex" in report.matches[0].description
+
+
+class Cutter:
+    def __init__(self):
+        self.calls = []
+
+    def crop(self, jpeg, box, longest=1024):
+        self.calls.append((jpeg, box))
+        return b"\xff\xd8part"
+
+
+def test_a_picture_of_the_view_and_of_a_thing():
+    import time
+
+    from reachy_bridge.eyes import Frame
+
+    body, _ = make_body()
+    body.sight.detector = Cutter()
+    seen = [Sighting("cup", 0.9, (0.4, 0.4, 0.5, 0.6))]
+    frame = Frame(seen, body.head(), 0.0, True, None, b"jpeg")
+    body._keep(frame, body.world.see(seen, frame.head, 0.0))
+
+    def answer(what):
+        body.picture("p", what)
+        for _ in range(100):
+            if body._done:
+                return body.poll()[0]
+            time.sleep(0.01)
+
+    assert answer(None)["result"] == "ok" and body.sight.detector.calls[-1][1] == (0.0, 0.0, 1.0, 1.0)
+    got = answer("mug")
+    assert got["result"] == "ok" and got["data"] and body.sight.detector.calls[-1][1][0] < 0.4
+    assert answer("giraffe")["result"] == "failed"
+    body.now = 60.0
+    assert answer(None)["result"] == "failed"
+
+
+def test_rooms_and_whole_scene_boxes_are_not_things():
+    from reachy_robot.eyes import sightings
+
+    found = [{"label": "bank vault", "conf": 0.9, "box": [0, 0, 50, 50]}, {"label": "wallpaper", "conf": 0.9, "box": [0, 0, 100, 100]},
+             {"label": "person", "conf": 0.9, "box": [0, 0, 100, 100]}, {"label": "jacuzzi", "conf": 0.9, "box": [0, 0, 50, 50], "custom": True}]
+    assert [s.label for s in sightings(found, 100, 100)] == ["person", "jacuzzi"]

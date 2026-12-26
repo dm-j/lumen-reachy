@@ -35,4 +35,4 @@ class HardwareBody(RobotBody):
         return s
 
     def caps(self) -> dict:
-        return {**super().caps(), "intents": ["find", "point", "expression", "stop", "labels"]}  # no speaker yet
+        return {**super().caps(), "intents": ["find", "point", "expression", "stop", "labels", "picture"]}  # no speaker yet

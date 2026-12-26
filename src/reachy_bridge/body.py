@@ -5,6 +5,7 @@ returns the pose to command. No noise stop yet: that is the robot's audio thread
 """
 from __future__ import annotations
 
+import base64
 import math
 import threading
 from typing import Callable, Optional, Sequence
@@ -21,6 +22,8 @@ from .follow import FRONT, Anchor
 from .eyes import InstantEyes
 
 See = Callable[[object, float], Optional[Sequence[Sighting]]]
+CROP_MARGIN = 0.15  # of the box, around a thing shown by itself
+PICTURE_STALE_S = 10.0  # an older view is not "what I see now"
 HOME_AFTER_S = 3.0  # after looking at something, long enough to see it; then back to the anchor, or to the front
 
 
@@ -37,6 +40,8 @@ class RobotBody:
         self.anchor: Optional[Anchor] = None  # the person being followed
         self._to_anchor = False  # the running task is a look at the anchor itself: no wait afterwards
         self.library: Optional[Library] = None
+        self._view: Optional[tuple[bytes, float]] = None  # the latest picture, and when it was taken
+        self._seen_in: dict[int, tuple[bytes, tuple, float]] = {}  # entry id -> the picture it was last seen in, its box, when
         self._done: list[dict] = []
         self._task: Optional[tuple[str, str, str, object]] = None  # (kind, id, what, Search or LookHere)
 
@@ -53,9 +58,10 @@ class RobotBody:
                 if self.anchor:
                     self.anchor.see(value.sightings, value.head, value.captured)
                 if search:
-                    search.observe(value.sightings, value.head, value.captured, value.sharp, value.shot)
+                    ids = search.observe(value.sightings, value.head, value.captured, value.sharp, value.shot)
                 else:
-                    self.world.see(value.sightings, value.head, value.captured, value.sharp)
+                    ids = self.world.see(value.sightings, value.head, value.captured, value.sharp)
+                self._keep(value, ids)
             elif search and event == "taken":
                 search.taken(value, now)
             elif search and event == "lost":
@@ -91,6 +97,49 @@ class RobotBody:
     def _is_person(self, what: str) -> bool:
         known = self.world.recall(what, self.now)
         return what.strip().lower() in PEOPLE or bool(known) and known[0].label == "person"
+
+    def _keep(self, frame, ids: list[int]) -> None:
+        """Hold on to the pictures, in memory only, for as long as what is in them is remembered."""
+        if frame.jpeg is None:
+            return
+        self._view = (frame.jpeg, frame.captured)
+        for eid, s in zip(ids, frame.sightings):
+            if eid:
+                self._seen_in[eid] = (frame.jpeg, s.box, frame.captured)
+        known = self.world.entries.keys() | {e.id for e in self.world.gone.values()}
+        for eid in [eid for eid in self._seen_in if eid not in known]:
+            del self._seen_in[eid]
+
+    def picture(self, id_: str, what: Optional[str]) -> None:
+        """What the robot sees now, or a thing as it was last seen. Cut off the control loop: the answer follows from poll()."""
+        detector = getattr(self.sight, "detector", None)
+        problem, jpeg, box, text = "", None, (0.0, 0.0, 1.0, 1.0), "what I can see now"
+        if what is None:
+            if self._view and self.now - self._view[1] <= PICTURE_STALE_S:
+                jpeg = self._view[0]
+            else:
+                problem = "there is no recent picture"
+        else:
+            seen = [e for e in self.world.recall(what, self.now) if e.id in self._seen_in]
+            if seen:
+                jpeg, (x0, y0, x1, y1), _ = self._seen_in[seen[0].id]
+                mx, my = CROP_MARGIN * (x1 - x0), CROP_MARGIN * (y1 - y0)
+                box = (max(0.0, x0 - mx), max(0.0, y0 - my), min(1.0, x1 + mx), min(1.0, y1 + my))
+                text = self.world.describe(seen[0], self.now)
+            else:
+                problem = f"there is no picture of anything called {what}"
+
+        def cut() -> None:
+            try:
+                if problem or detector is None:
+                    raise ValueError(problem or "there is no detector here")
+                part = detector.crop(jpeg, box)
+                done = {"result": "ok", "text": text, "data": base64.b64encode(part).decode()}
+            except Exception as e:
+                done = {"result": "failed", "text": str(e)[:200]}
+            self._done.append({"t": "picture", "id": id_, **done})
+
+        threading.Thread(target=cut, daemon=True).start()
 
     def labels(self, id_: str, add: list, remove: list) -> None:
         """Ask the detector to change its custom labels. Off the control loop: the answer follows from poll()."""
@@ -242,4 +291,4 @@ class RobotBody:
                 "noise_stop": "absent", "remembered": len(self.world.entries)}
 
     def caps(self) -> dict:
-        return {"voices": [], "expressions": self.library.offered if self.library else [], "audio": [], "signals": [], "max_frame_px": 0, "intents": ["say", "find", "point", "stop", "labels"]}
+        return {"voices": [], "expressions": self.library.offered if self.library else [], "audio": [], "signals": [], "max_frame_px": 0, "intents": ["say", "find", "point", "stop", "labels", "picture"]}

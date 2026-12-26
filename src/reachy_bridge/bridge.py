@@ -19,7 +19,7 @@ MAX_FRAME_PX = 1024
 
 MOTION = {"look", "expression", "attend", "find", "point"}
 MAX_WHAT = 64
-NEEDS_ID = {"attend", "say", "look", "find", "point", "expression", "get_frame", "watch", "stop", "reset", "get_status", "set_mute", "labels"}
+NEEDS_ID = {"attend", "say", "look", "find", "point", "expression", "get_frame", "watch", "stop", "reset", "get_status", "set_mute", "labels", "picture"}
 KNOWN = NEEDS_ID | {"hello", "ping", "pong"}
 
 
@@ -31,6 +31,7 @@ class Body(Protocol):
     def find(self, id_: str, what: str, find_all: bool) -> None: ...          # 'find_done' follows from poll()
     def point(self, id_: str, what: str | None, az: float | None, el: float | None) -> None: ...   # 'point_done' follows from poll()
     def labels(self, id_: str, add: list, remove: list) -> None: ...   # 'labels_done' follows from poll()
+    def picture(self, id_: str, what: str | None) -> None: ...   # 'picture' follows from poll()
     def poll(self) -> list[dict]: ...             # results of finds and points that have finished
     def expression(self, name: str) -> bool: ...
     def attend(self, mode: str) -> None: ...
@@ -208,6 +209,12 @@ class Bridge:
             if not all(isinstance(w, list) and len(w) <= 10 and all(isinstance(x, str) and 0 < len(x) <= MAX_WHAT for x in w) for w in words):
                 return [_err("bad_request", id_, "add and remove are lists of at most 10 words")]
             b.labels(id_, *words)
+            return []
+        if t == "picture":
+            what = m.get("what")
+            if what is not None and not (isinstance(what, str) and 0 < len(what.strip()) <= MAX_WHAT):
+                return [_err("bad_request", id_, "what is 1-64 characters")]
+            b.picture(id_, what.strip() if what else None)
             return []
         if t == "watch":
             return [{"t": "status", "id": id_, **b.status()}]

@@ -17,7 +17,7 @@ from typing import Callable, Optional, Sequence
 
 from reachy_bridge.eyes import Frame
 from reachy_world.geometry import Camera, PoseHistory
-from reachy_world.memory import Sighting
+from reachy_world.memory import PEOPLE, Sighting
 
 CAMERA_DELAY_S = 0.14  # from a frame being returned back to when it was seen: measured 2026-12-25 (tools/camera_fit.py)
 SMEAR_DEG = 1.5  # the head turning more than this in 50 ms: the picture is not to be trusted for "it is not there"
@@ -47,6 +47,11 @@ class Detector:
     def detect(self, jpeg: bytes, keep: bool) -> list[dict]:
         return self._call("/detect?" + urllib.parse.urlencode({"keep": int(keep)}), jpeg)["detections"]
 
+    def crop(self, jpeg: bytes, box: tuple, longest: int = 1024) -> bytes:
+        query = urllib.parse.urlencode({"box": ",".join(f"{v:.4f}" for v in box), "max": longest})
+        with urllib.request.urlopen(urllib.request.Request(f"{self.url}/crop?{query}", data=jpeg), timeout=self.timeout) as r:
+            return r.read()
+
     def labels(self, add: Optional[list] = None, remove: Optional[list] = None) -> dict:
         body = json.dumps({"add": add or [], "remove": remove or []}).encode() if add or remove else None
         return self._call("/labels", body)
@@ -59,13 +64,26 @@ class Detector:
 NOT_THINGS = frozenset(("playroom", "childs room", "nursery", "studio shot", "extrude", "assemble", "magic", "quilting", "game board", "glass floor"))
 
 
+# Rooms and halls: the large vocabulary's names for wherever it happens to be.
+NOT_THINGS |= frozenset(("auto showroom", "ballroom", "bank vault", "banquet hall", "basement", "bathroom", "bedroom", "beer hall",
+                         "biology laboratory", "city hall", "classroom", "clean room", "computer room", "concert hall", "conference hall",
+                         "meeting room", "dance room", "dining room", "dressing room", "engine room", "entrance hall", "family room",
+                         "fume hood", "garage", "guest room", "hall", "hallway", "hospital room", "hotel room", "jacuzzi",
+                         "kindergarden classroom", "laboratory", "laundry room", "lecture hall", "lecture room", "living room",
+                         "operating room", "parking garage", "physics laboratory", "press room", "recreation room", "restroom", "room",
+                         "server room", "storage room", "television room", "throne room", "utility room", "vault", "waiting hall",
+                         "waiting room", "wine cellar"))
+WHOLE_SCENE = 0.85  # of the picture: a box this big names the place, not a thing in it
+
+
 def sightings(found: Sequence[dict], width: int, height: int) -> list[Sighting]:
     out = []
     for d in found:
         x0, y0, x1, y1 = d["box"]
         name = d.get("name")
-        if not name and not d.get("custom") and d["label"] in NOT_THINGS:
-            continue
+        if not name and not d.get("custom") and d["label"] not in PEOPLE:
+            if d["label"] in NOT_THINGS or (x1 - x0) * (y1 - y0) > WHOLE_SCENE * width * height:
+                continue
         out.append(Sighting("person" if name else d["label"], float(d["conf"]), (x0 / width, y0 / height, x1 / width, y1 / height), name, bool(d.get("custom"))))
     return out
 
@@ -186,7 +204,7 @@ class Eyes:
                 self._event("lost", shot)
             return True
         self.frames += 1
-        self._event("frame", Frame(sightings(found, width, height), head, captured, sharp, shot))
+        self._event("frame", Frame(sightings(found, width, height), head, captured, sharp, shot, jpeg))
         return True
 
     def run(self, running: threading.Event) -> None:
