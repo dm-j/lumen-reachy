@@ -44,6 +44,8 @@ class Entry:
     name: Optional[str] = None
     sightings: int = 1
     misses: int = 0
+    score: float = 0.0  # the best the detector has given it
+    latest: float = 0.0  # what it gave it last
 
 
 @dataclass(frozen=True)
@@ -122,11 +124,12 @@ class World:
             e.az, e.el, e.width, e.height = placed[i]
             e.belief = min(1.0, max(self.belief(e, now), s.confidence) + 0.1)
             e.last_seen, e.sightings, e.misses = now, e.sightings + 1, 0
+            e.score, e.latest = max(e.score, s.confidence), s.confidence
             e.name = s.name or e.name
         for i, s in enumerate(sightings):
             if not ids[i] and s.confidence >= self._needed(s):
                 az, el, wide, high = placed[i]
-                e = Entry(self._next, _GROUP.get(s.label, s.label), az, el, wide, high, s.confidence, now, now, s.name)
+                e = Entry(self._next, _GROUP.get(s.label, s.label), az, el, wide, high, s.confidence, now, now, s.name, score=s.confidence, latest=s.confidence)
                 self.entries[e.id] = e
                 ids[i], self._next = e.id, self._next + 1
                 used.add(e.id)

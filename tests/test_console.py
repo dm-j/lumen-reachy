@@ -112,3 +112,22 @@ def test_it_faces_front_again_three_seconds_after_pointing_unless_told_to_stop()
     assert all(abs(end[n]) < math.radians(0.5) for n in ("body_yaw", "head_yaw", "head_pitch"))
     turned, end = run(stop_at=1.0)
     assert end["body_yaw"] + end["head_yaw"] == pytest.approx(turned["body_yaw"] + turned["head_yaw"], abs=0.02)
+
+
+def test_list_shows_scores_and_the_threshold_can_be_changed():
+    from reachy_robot.console import command
+    from reachy_world.geometry import head_rotation
+    from reachy_world.memory import Sighting
+
+    table = Clearance(ROOT / "limits" / "reachy_mini_head_body.clr")
+    g = Governor(PROFILE.limits, PROFILE.dt, PROFILE.stale_after_s, {n: 0.0 for n in PROFILE.limits}, 0.0, PROFILE.workspace_ok, table)
+    body, said = RobotBody(g, table, Camera.wireless(), lambda head, now: None, lambda s: None), []
+    seen = [Sighting("tree frog", 0.6, (0.45, 0.45, 0.55, 0.55))]
+    body.world.see(seen, head_rotation(), 0.0)
+    command(body, "list", 1, said.append)
+    assert "best 0.60" in said[-1] and "tree frog" in said[-1]
+    command(body, "threshold 0.7", 2, said.append)
+    body.world.see(seen, head_rotation(), 1.0)
+    assert not body.world.entries
+    command(body, "threshold lots", 3, said.append)
+    assert "0.70" in said[-1]

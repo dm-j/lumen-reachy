@@ -11,11 +11,12 @@ import queue
 import sys
 import threading
 import time
+from dataclasses import replace
 from typing import Callable
 
 from reachy_governor.limits import load_profile
 
-HELP = "find <thing or name> | find all <thing> | point <thing> | list | stop | reset | quit"
+HELP = "find <thing or name> | find all <thing> | point <thing> | list | threshold <0.2-0.95> | stop | reset | quit"
 
 
 class Lines:
@@ -57,7 +58,20 @@ def command(body, line: str, number: int, tell: Callable[[str], None]) -> bool:
         tell("ready" if body.reset() else "cannot reset yet")
     elif verb == "list":
         entries = sorted(body.world.entries.values(), key=lambda e: -body.world.belief(e, body.now))
-        tell("\n".join("  " + body.world.describe(e, body.now) for e in entries) or "  nothing remembered yet")
+        tell("\n".join(f"  best {e.score:.2f}  last {e.latest:.2f}  seen {e.sightings:>3}x   {body.world.describe(e, body.now)}"
+                       for e in sorted(entries, key=lambda e: -e.score)) or "  nothing remembered yet")
+    elif verb == "threshold":
+        try:
+            value = float(rest)
+            if not 0.2 <= value <= 0.95:
+                raise ValueError
+        except ValueError:
+            tell(f"threshold is {body.world.config.min_confidence:.2f}; give a number from 0.2 to 0.95")
+        else:
+            body.world.config = replace(body.world.config, min_confidence=value)
+            body.world.entries.clear()
+            body.world.gone.clear()
+            tell(f"threshold {value:.2f} for things you have not asked for; memory cleared")
     elif body.governor.tripped:
         tell(f"stopped ({body.governor.trip_reason}): type reset first")
     elif verb == "find" and rest:
