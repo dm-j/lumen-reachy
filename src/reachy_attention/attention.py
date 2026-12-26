@@ -54,8 +54,7 @@ class AttentionConfig:
     min_confidence: float = 0.4
     exponent: float = 2.0
     inset: float = 0.25  # corners are pulled this fraction inward so a glance lands on the object, not the empty corner of a box
-    center_dwell_s: tuple[float, float] = (2.0, 6.0)
-    corner_dwell_s: tuple[float, float] = (0.4, 1.2)
+    dwell_s: tuple[float, float] = (1.0, 2.5)  # per pick, whichever point: centre picks often come in a row, so it gets the longer looks
     object_dwell_s: tuple[float, float] = (6.0, 15.0)
     idle_after_s: float = 3.0
     primary_hold_s: float = 2.0
@@ -246,7 +245,7 @@ class AttentionController:
     def _gaze(self, focus: _Focus, box: Box, now: float, mode: str, cfg: AttentionConfig) -> Gaze:
         if now >= focus.point_until:
             focus.point = self._picker.pick()
-            lo, hi = cfg.center_dwell_s if focus.point == "center" else cfg.corner_dwell_s
+            lo, hi = cfg.dwell_s
             focus.point_until = now + self._rng.uniform(lo, hi)
         x, y = self._picker.point(focus.point, box)
         return Gaze(focus.track_id, x, y, mode, False)

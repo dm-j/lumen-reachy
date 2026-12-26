@@ -84,7 +84,7 @@ def test_a_person_becomes_the_primary_and_the_gaze_stays_on_them():
 
 
 def test_gaze_points_change_on_a_timer_not_every_frame():
-    c = make(center_dwell_s=(2.0, 2.0), corner_dwell_s=(1.0, 1.0))
+    c = make(dwell_s=(1.0, 1.0))
     now, changes, last = 0.0, 0, None
     for _ in range(600):
         now += DT
