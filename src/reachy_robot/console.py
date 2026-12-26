@@ -16,7 +16,7 @@ from typing import Callable
 
 from reachy_governor.limits import load_profile
 
-HELP = "find <thing or name> | find all <thing> | point <thing> | list | threshold <0.2-0.95> | stop | reset | quit"
+HELP = "find <thing or name> | find all <thing> | point <thing> | list | express [name] | threshold <0.2-0.95> | stop | reset | quit"
 
 
 class Lines:
@@ -74,6 +74,12 @@ def command(body, line: str, number: int, tell: Callable[[str], None]) -> bool:
             tell(f"threshold {value:.2f} for things you have not asked for; memory cleared")
     elif body.governor.tripped:
         tell(f"stopped ({body.governor.trip_reason}): type reset first")
+    elif verb == "express":
+        names = body.library.names if body.library else []
+        if not rest:
+            tell("  " + ", ".join(names) if names else "no recordings on this machine")
+        elif not body.expression(rest):
+            tell(f"no expression called {rest}")
     elif verb == "find" and rest:
         everything = rest.lower().startswith("all ")
         body.find(str(number), rest[4:] if everything else rest, everything)

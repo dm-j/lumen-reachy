@@ -17,6 +17,7 @@ def robot():
     from reachy_mini import ReachyMini
 
     with ReachyMini(connection_mode="localhost_only", automatic_body_yaw=False) as mini:
+        mini.media.play_sound = lambda *a, **k: None  # no jingles, waking and sleeping included: they clash with speaking and listening
         mini.media.start_recording()
         try:
             yield mini

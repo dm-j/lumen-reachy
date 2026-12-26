@@ -10,6 +10,7 @@ import threading
 import time
 from pathlib import Path
 
+from reachy_bridge.express import Library
 from reachy_governor.clearance import Clearance
 from reachy_governor.governor import Governor
 from reachy_world.geometry import Camera, head_rotation
@@ -44,6 +45,7 @@ class Rig:
             self.ears = Deaf()
         self.eyes = Eyes(mini.media.get_frame_jpeg, Detector(detector_url), camera)
         self.body = HardwareBody(self.governor, table, camera, self.eyes, self.ears)
+        self.body.library = Library.installed()
         self.governor.step(time.monotonic())  # catch the clock up with whatever took time
         self.link = MotorLink(mini, present)
         self.trim = PoseTrim(PoseTrim.HEAD + ("body_yaw",), profile.limits, table)
@@ -73,7 +75,7 @@ class Rig:
     def after(self, now: float, positions: dict) -> None:
         here = read_present(self.mini).positions
         self.eyes.moved_to(now, head_of(here))  # where it IS: the motors stop short of what they are told
-        resting = all(abs(self.governor.velocities[n]) < math.radians(0.5) for n in self.trim.trims)
+        resting = not self.body.performing and all(abs(self.governor.velocities[n]) < math.radians(0.5) for n in self.trim.trims)
         self.trim.update(now, positions, here, resting, self.governor.tripped)
         sent = self.trim.apply(positions)
         self.link.send(sent)

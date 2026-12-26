@@ -15,6 +15,7 @@ from reachy_governor.search import Search
 from reachy_world.geometry import Camera, head_rotation
 from reachy_world.memory import Sighting, World
 
+from .express import Library, Player
 from .eyes import InstantEyes
 
 See = Callable[[object, float], Optional[Sequence[Sighting]]]
@@ -31,6 +32,7 @@ class RobotBody:
         self.ready, self.why = True, ""
         self.now = 0.0
         self._home_at: Optional[float] = None
+        self.library: Optional[Library] = None
         self._done: list[dict] = []
         self._task: Optional[tuple[str, str, str, object]] = None  # (kind, id, what, Search or LookHere)
 
@@ -60,14 +62,14 @@ class RobotBody:
                     report = run.report
                     self._done.append({"t": "find_done", "id": id_, "what": what, "result": report.status, "matches": [
                         {"text": m.description, "az": round(m.az), "el": round(m.el), "seen_now": m.seen_now} for m in report.matches]})
-                else:
+                elif kind == "point":
                     self._done.append({"t": "point_done", "id": id_, "result": status, "text": what})
                 self._task = None
-                if status != "stopped":
+                if status != "stopped" and kind != "express":  # an expression returns to where it began by itself
                     self._home_at = now + HOME_AFTER_S
         self._go_home(now)
         search = self._task[3] if self._task and self._task[0] == "find" else None
-        self.sight.look_around(search is None)  # a search takes its own pictures, when the view is still
+        self.sight.look_around(search is None and not self.performing)  # a search takes its own pictures, when the view is still
         if search and search.request is not None and search.request != self._asked:
             self._asked = search.request
             self.sight.shoot(search.request)
@@ -98,8 +100,10 @@ class RobotBody:
         if not self._task:
             return
         kind, id_, what, _ = self._task
-        self._done.append({"t": "find_done", "id": id_, "what": what, "result": result, "matches": []} if kind == "find"
-                          else {"t": "point_done", "id": id_, "result": result, "text": what})
+        if kind == "find":
+            self._done.append({"t": "find_done", "id": id_, "what": what, "result": result, "matches": []})
+        elif kind == "point":
+            self._done.append({"t": "point_done", "id": id_, "result": result, "text": what})
         self._task = None
 
     # -- intents ----------------------------------------------------------------------------------------------------------------------------
@@ -144,8 +148,18 @@ class RobotBody:
     def look(self, track_id: int, capture: bool) -> str:
         return "unknown_track"  # tracks come with the real detector
 
+    @property
+    def performing(self) -> bool:
+        return bool(self._task) and self._task[0] == "express"
+
     def expression(self, name: str) -> bool:
-        return False
+        recording = self.library.load(name) if self.library else None
+        if recording is None or self.governor.tripped:
+            return False
+        self._end("superseded")
+        player = Player(self.governor, recording)
+        self._task = ("express", "", name, player)
+        return True
 
     def attend(self, mode: str) -> None:
         pass  # attention is not wired in yet
@@ -163,4 +177,4 @@ class RobotBody:
                 "noise_stop": "absent", "remembered": len(self.world.entries)}
 
     def caps(self) -> dict:
-        return {"voices": [], "expressions": [], "audio": [], "signals": [], "max_frame_px": 0, "intents": ["say", "find", "point", "stop"]}
+        return {"voices": [], "expressions": self.library.names if self.library else [], "audio": [], "signals": [], "max_frame_px": 0, "intents": ["say", "find", "point", "stop"]}
