@@ -43,6 +43,16 @@ class Lines:
         return self._queue.get()
 
 
+class Unattended:
+    """Answers the two questions asked around the motors: yes to waking, and go to sleep afterwards."""
+
+    def ask(self, question: str) -> str:
+        return "yes" if "type yes" in question else ""
+
+    def waiting(self):
+        return None
+
+
 def command(body, line: str, number: int, tell: Callable[[str], None]) -> bool:
     """Carry out one typed line. False to end."""
     words = line.split()

@@ -148,3 +148,18 @@ def test_without_a_noise_stop_the_status_says_so_and_reset_works():
     assert body.status()["noise_stop"] == "absent"
     g.trip("x")
     assert body.reset() and not g.tripped
+
+
+def test_unattended_says_yes_to_waking_and_sleeps_afterwards():
+    from reachy_robot.console import Unattended
+    from reachy_robot.steptest import with_head_awake
+
+    class Mini:
+        calls = []
+
+        def __getattr__(self, name):
+            return lambda: self.calls.append(name)
+
+    mini = Mini()
+    assert with_head_awake(mini, Unattended().ask, lambda s: None, lambda: 0) == 0
+    assert mini.calls == ["enable_motors", "wake_up", "goto_sleep", "disable_motors"]

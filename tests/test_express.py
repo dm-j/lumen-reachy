@@ -49,7 +49,7 @@ def test_a_recording_plays_inside_the_limits_and_comes_back(tmp_path):
     seen = run(g, body, 8.0)
     assert not body.performing and body.poll() == []
     assert max(p["head_yaw"] for p in seen) > math.radians(12)
-    assert max(p["antenna_left"] for p in seen) <= PROFILE.limits["antenna_left"].hi
+    assert math.radians(120) < max(p["antenna_left"] for p in seen) <= PROFILE.limits["antenna_left"].hi
     assert all(abs(v) < math.radians(1.5) for v in g.positions.values())
 
 

@@ -55,6 +55,8 @@ class Library:
     def __init__(self, folder: Path) -> None:
         self.folder = Path(folder)
         self.names = sorted(p.stem for p in self.folder.glob("*.json"))
+        # What may be asked for: each recording, and its name without the number ("yes" for one of yes1, yes2...).
+        self.offered = sorted(set(self.names) | {n.rstrip("0123456789") for n in self.names})
 
     @classmethod
     def installed(cls) -> Optional["Library"]:
@@ -91,5 +93,5 @@ class Player:
             g.set_targets(frame, now)
             return "moving"
         g.set_targets(self.base, now)
-        back = all(abs(g.positions[n] - self.base[n]) < math.radians(1.0) for n in AXES)
+        back = all(abs(g.positions[n] - self.base[n]) < math.radians(1.0) and abs(g.velocities[n]) < math.radians(3.0) for n in AXES)
         return "done" if back or (t - self.recording.duration) * self.slow > SETTLE_S else "moving"

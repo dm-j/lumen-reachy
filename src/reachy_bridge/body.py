@@ -177,4 +177,4 @@ class RobotBody:
                 "noise_stop": "absent", "remembered": len(self.world.entries)}
 
     def caps(self) -> dict:
-        return {"voices": [], "expressions": self.library.names if self.library else [], "audio": [], "signals": [], "max_frame_px": 0, "intents": ["say", "find", "point", "stop"]}
+        return {"voices": [], "expressions": self.library.offered if self.library else [], "audio": [], "signals": [], "max_frame_px": 0, "intents": ["say", "find", "point", "stop"]}
