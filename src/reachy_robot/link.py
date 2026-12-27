@@ -144,6 +144,25 @@ def motor_problem(status: Mapping) -> Optional[str]:
     return None if mode == "enabled" else f"motors are {mode}"
 
 
+class MotorWatch:
+    """Decides when the daemon's status is bad enough to stop for.
+
+    A fault the daemon reports counts at once. Silence counts only after `misses` in a row: one failed motor read can stall it for a second.
+    """
+
+    def __init__(self, status: Callable[[], Mapping] = daemon_status, misses: int = 3) -> None:
+        self._status, self._allowed, self._missed = status, misses, 0
+
+    def problem(self) -> Optional[str]:
+        try:
+            found = motor_problem(self._status())
+        except Exception as e:
+            self._missed += 1
+            return f"the daemon does not answer: {e}" if self._missed >= self._allowed else None
+        self._missed = 0
+        return found
+
+
 def _matrix(rows):
     import numpy
 

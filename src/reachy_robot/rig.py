@@ -17,7 +17,7 @@ from reachy_world.geometry import Camera, head_rotation
 
 from .body import HardwareBody
 from .eyes import Detector, Eyes
-from .link import MotorLink, PoseTrim, check_start, daemon_status, motor_problem, read_present
+from .link import MotorLink, MotorWatch, PoseTrim, check_start, read_present
 from .movelog import MoveLog
 from .session import ears_for
 from .steptest import Deaf
@@ -60,11 +60,9 @@ class Rig:
         threading.Thread(target=self._watch_motors, daemon=True).start()
 
     def _watch_motors(self) -> None:
+        watch = MotorWatch()
         while self._running.is_set():
-            try:
-                problem = motor_problem(daemon_status())
-            except Exception as e:
-                problem = f"the daemon does not answer: {e}"
+            problem = watch.problem()
             if problem and self._running.is_set():
                 self.governor.trip("hardware_error: " + problem)
             time.sleep(0.5)

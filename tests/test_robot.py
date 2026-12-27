@@ -9,7 +9,7 @@ from reachy_governor.limits import load_profile
 from reachy_governor.noise_stop import NoiseStop
 from reachy_robot.ears import Buffered, Ears
 from reachy_robot.eyes import Detector, Eyes, jpeg_size, sightings
-from reachy_robot.link import MotorLink, NotReady, PoseTrim, Trim, check_start, motor_problem, read_present
+from reachy_robot.link import MotorLink, MotorWatch, NotReady, PoseTrim, Trim, check_start, motor_problem, read_present
 from reachy_robot.steptest import NotArmed, Runner, body_sender, steps_for
 from reachy_world.geometry import Camera, head_rotation
 
@@ -338,3 +338,20 @@ def test_the_head_correction_stays_inside_the_limits_and_clear_of_the_body():
     close = PoseTrim(PoseTrim.HEAD, limits, table=lambda yaw, pitch, roll: 0.001)
     close.trims = trim.trims
     assert close.apply(goal) == goal
+
+
+def test_the_daemon_may_miss_twice_but_a_reported_fault_counts_at_once():
+    ok = {"state": "running", "backend_status": {"motor_control_mode": "enabled"}}
+    answers = [None, None, ok, None, None, None, {**ok, "state": "stopped"}]
+
+    def status():
+        answer = answers.pop(0)
+        if answer is None:
+            raise OSError("timed out")
+        return answer
+
+    watch = MotorWatch(status)
+    found = [watch.problem() for _ in range(7)]
+    assert found[:5] == [None] * 5
+    assert "does not answer" in found[5]
+    assert "stopped" in found[6]
