@@ -1,5 +1,6 @@
 import math
 
+from reachy_bridge.body import IDLE_REST_S
 from test_finding import Camera_
 
 
@@ -54,3 +55,18 @@ def test_a_request_dropped_while_waking_is_still_answered_once():
     c.body.halt()
     [got] = c.body.poll()
     assert (got["t"], got["id"], got["result"]) == ("picture", "q", "failed")
+
+
+def test_ten_minutes_with_nothing_asked_and_it_rests_by_itself_without_saying():
+    c = Camera_()
+    c.body.point("p", None, 30.0, 0.0)
+    c.run(5)
+    c.now += IDLE_REST_S - 60
+    c.run(1)
+    assert not c.body.resting
+    c.body.picture("q", None)  # anything asked starts the ten minutes again
+    c.run(1)
+    c.now += IDLE_REST_S - 60
+    assert c.run(1) == [] and not c.body.resting
+    c.now += 60
+    assert c.run(8) == [] and c.body.resting and at(c, "head_pitch") > 15

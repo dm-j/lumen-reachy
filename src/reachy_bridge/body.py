@@ -28,6 +28,7 @@ ANALYSIS_WAIT_S = 1.5  # for the detector to say where the thing is, before the 
 PICTURE_STALE_S = 10.0  # an older view is not "what I see now"
 ONLY_OWN = ("only my own recognition was available, which knows common household things and the faces of people I have been given, so this is not proof "
             "that it is not here: look through the robot yourself (robot:<direction>)")
+IDLE_REST_S = 600.0  # this long with nothing asked of it, and it goes to rest by itself (operator, 2026-12-26)
 HOME_AFTER_S = 3.0  # after looking at something, long enough to see it; then back to the anchor, or to the front
 
 
@@ -50,6 +51,7 @@ class RobotBody:
         self._limited: Optional[frozenset] = None  # what the latest recognised picture could have named; None: anything
         self.library: Optional[Library] = None
         self._woke = False
+        self._commanded: Optional[float] = None  # when something was last asked of it
         self.resting = False  # head down, camera not looking; the next thing asked of it wakes it
         self._then: Optional[tuple] = None  # (kind, id, what, call): what it is waking up for
         self._silent: Optional[str] = None  # the id of a turn whose answer is a picture: no separate report
@@ -66,6 +68,10 @@ class RobotBody:
     # -- the loop ---------------------------------------------------------------------------------------------------------------------------
     def step(self, now: float) -> dict[str, float]:
         self.now = now
+        if self._commanded is None:
+            self._commanded = now
+        elif now - self._commanded >= IDLE_REST_S and not (self.resting or self._task or self.governor.tripped):
+            self.rest(None)
         search = self._task[3] if self._task and self._task[0] == "find" else None
         for event, value in self.sight.poll(self.head(), now):
             if self.resting and event in ("raw", "frame"):
@@ -99,7 +105,7 @@ class RobotBody:
                     if report.status == "found" and not run.find_all and self._follow(what):
                         self._to_anchor, matches[0]["text"] = True, matches[0]["text"] + " (now following them; look at robot:forward to stop)"
                     self._done.append({"t": "find_done", "id": id_, "what": what, "result": report.status, "matches": matches})
-                elif kind == "rest":
+                elif kind == "rest" and id_ is not None:
                     self._done.append({"t": "rest_done", "id": id_, "result": status})
                 elif kind == "point":
                     if self._show and self._show["id"] == id_:  # answered with a picture instead
@@ -177,6 +183,7 @@ class RobotBody:
 
     def picture(self, id_: str, what: Optional[str], az: Optional[float] = None, el: Optional[float] = None) -> None:
         """Show what the robot sees. Asked about a thing or a direction, it turns there first and sends a picture taken once it has."""
+        self._commanded = self.now
         woke, self._woke = self._woke, False
         if self.resting and not self.governor.tripped:
             self._wake("picture", id_, what or "", lambda: self.picture(id_, what, az, el))
@@ -242,6 +249,7 @@ class RobotBody:
 
     def labels(self, id_: str, add: list, remove: list) -> None:
         """Ask the detector to change its custom labels. Off the control loop: the answer follows from poll()."""
+        self._commanded = self.now
         detector = getattr(self.sight, "detector", None)
 
         def ask() -> None:
@@ -312,7 +320,7 @@ class RobotBody:
             self._then = None
             if kind == "picture":
                 self._done.append({"t": "picture", "id": id_, "result": "failed", "text": result})
-        if kind == "rest":
+        if kind == "rest" and id_ is not None:
             self._done.append({"t": "rest_done", "id": id_, "result": result})
         elif kind == "find":
             self._done.append({"t": "find_done", "id": id_, "what": what, "result": result, "matches": []})
@@ -321,8 +329,9 @@ class RobotBody:
         self._task = None
 
     # -- intents ----------------------------------------------------------------------------------------------------------------------------
-    def rest(self, id_: str) -> None:
+    def rest(self, id_: Optional[str]) -> None:  # None: by itself, so there is nobody to tell
         """Head down, antennas back, and stop looking. The pictures held are dropped: eyes closed."""
+        self._commanded = self.now
         self._end("superseded")
         self._end_show("superseded")
         self.anchor, self._home_at, self._view = None, None, None
@@ -337,6 +346,7 @@ class RobotBody:
         self._task = ("wake", id_, what, Posture(self.governor, dict(UPRIGHT)))
 
     def find(self, id_: str, what: str, find_all: bool) -> None:
+        self._commanded = self.now
         if self.resting and not self.governor.tripped:
             self._wake("find", id_, what, lambda: self.find(id_, what, find_all))
             return
@@ -347,6 +357,7 @@ class RobotBody:
         self._task = ("find", id_, what, search)
 
     def point(self, id_: str, what: Optional[str], az: Optional[float], el: Optional[float]) -> None:
+        self._commanded = self.now
         if self.resting and not self.governor.tripped:
             self._wake("point", id_, what or "", lambda: self.point(id_, what, az, el))
             return
@@ -396,6 +407,7 @@ class RobotBody:
         return bool(self._task) and self._task[0] == "express"
 
     def expression(self, name: str) -> bool:
+        self._commanded = self.now
         recording = self.library.load(name) if self.library else None
         if recording is None or self.governor.tripped:
             return False

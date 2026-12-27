@@ -175,3 +175,6 @@ Following is by place, not by face: the person nearest the last bearing, within 
 `rest {id}` (a movement intent): the head is straightened, turned forward and bowed, the antennas folded back, and the camera stops taking
 pictures; the held pictures are dropped. Answered by `rest_done {id, result}` with `done`, `out_of_reach`, `stopped` or `superseded`.
 The next `find`, `point`, `picture` or `expression` first raises the head, then does what was asked. Motors stay on.
+
+After 10 minutes with no `find`, `point`, `picture`, `expression`, `labels` or `rest`, the robot rests by itself, with no message. A stopped
+(latched) robot stays as it is.
