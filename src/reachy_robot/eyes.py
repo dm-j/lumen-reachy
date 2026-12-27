@@ -20,6 +20,8 @@ from reachy_bridge.eyes import Frame
 from reachy_world.geometry import Camera, PoseHistory
 from reachy_world.memory import PEOPLE, Sighting
 
+from .onboard import LABELS
+
 CAMERA_DELAY_S = 0.14  # from a frame being returned back to when it was seen: measured 2026-12-25 (tools/camera_fit.py)
 SLOW_S, RETRY_S = 0.9, 10.0  # a network answer slower than this, or none: use our own for this long, then try again
 OWN_EVERY_S = 0.35  # our own recognition of pictures nobody asked for: no more often, to leave the processor to the motion
@@ -58,29 +60,27 @@ class Detector:
         return [p["name"] for p in self._call("/people")["people"]]
 
 
-# Labels the detector's large vocabulary gives to a whole scene or an activity: not things one can point at.
-NOT_THINGS = frozenset(("playroom", "childs room", "nursery", "studio shot", "extrude", "assemble", "magic", "quilting", "game board", "glass floor"))
-
-
-# Rooms and halls: the large vocabulary's names for wherever it happens to be.
-NOT_THINGS |= frozenset(("auto showroom", "ballroom", "bank vault", "banquet hall", "basement", "bathroom", "bedroom", "beer hall",
-                         "biology laboratory", "city hall", "classroom", "clean room", "computer room", "concert hall", "conference hall",
-                         "meeting room", "dance room", "dining room", "dressing room", "engine room", "entrance hall", "family room",
-                         "fume hood", "garage", "guest room", "hall", "hallway", "hospital room", "hotel room", "jacuzzi",
-                         "kindergarden classroom", "laboratory", "laundry room", "lecture hall", "lecture room", "living room",
-                         "operating room", "parking garage", "physics laboratory", "press room", "recreation room", "restroom", "room",
-                         "server room", "storage room", "television room", "throne room", "utility room", "vault", "waiting hall",
-                         "waiting room", "wine cellar"))
+# The network detector picks from thousands of words and has one for any patch of a room ("king crab" at 0.82). Unprompted, only everyday
+# household things are believed: the 80 the robot's own model knows, and these. Anything else must be searched for or be a custom label.
+HOUSEHOLD = frozenset(LABELS) | frozenset("""
+    armchair, basket, bathtub, blanket, blind, bookshelf, box, bucket, cabinet, calendar, camera, candle, carpet, chest of drawers,
+    christmas tree, coat, coffee cup, coffee machine, coffee table, computer, computer monitor, computer mouse, curtain, cushion, desk,
+    dinning table, dining table, dishwasher, door, drawer, fan, fireplace, flower, fridge, glass, glasses, guitar, hat, headphones, jacket,
+    jar, jug, kettle, lamp, lamp shade, light switch, magazine, mirror, monitor, mug, notebook, paper, pen, phone, piano, picture frame,
+    pillow, plant, plate, printer, radiator, remote control, rug, screen, shelf, shoe, smartphone, sofa, speaker, stairs, stool, table,
+    teapot, television, towel, toy, tray, wallet, washing machine, watch, window, wok""".replace("\n", " ").split(", "))
+HOUSEHOLD = frozenset(w.strip() for w in HOUSEHOLD)
 WHOLE_SCENE = 0.85  # of the picture: a box this big names the place, not a thing in it
 
 
-def sightings(found: Sequence[dict], width: int, height: int) -> list[Sighting]:
+def sightings(found: Sequence[dict], width: int, height: int, wanted: Optional[str] = None) -> list[Sighting]:
     out = []
     for d in found:
         x0, y0, x1, y1 = d["box"]
         name = d.get("name")
         if not name and not d.get("custom") and d["label"] not in PEOPLE:
-            if d["label"] in NOT_THINGS or (x1 - x0) * (y1 - y0) > WHOLE_SCENE * width * height:
+            sought = wanted and (wanted == d["label"] or d["label"].endswith(" " + wanted))
+            if not sought and (d["label"] not in HOUSEHOLD or (x1 - x0) * (y1 - y0) > WHOLE_SCENE * width * height):
                 continue
         out.append(Sighting("person" if name else d["label"], float(d["conf"]), (x0 / width, y0 / height, x1 / width, y1 / height), name, bool(d.get("custom"))))
     return out
@@ -219,7 +219,7 @@ class Eyes:
                 self._event("lost", shot)
             return True
         self.frames += 1
-        self._event("frame", Frame(sightings(found, width, height), head, captured, sharp, shot, jpeg, can_see))
+        self._event("frame", Frame(sightings(found, width, height, self._wanted), head, captured, sharp, shot, jpeg, can_see))
         return True
 
     def _by_network(self, jpeg: bytes) -> Optional[list[dict]]:

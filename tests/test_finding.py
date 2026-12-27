@@ -149,3 +149,11 @@ def test_a_picture_goes_without_the_detector():
     assert got["result"] == "ok" and base64.b64decode(got["data"]) == b"raw" and "Recognition has not answered" in got["text"]
     c.body.picture("q", None)
     assert c.body.poll()[0]["result"] == "ok"
+
+
+def test_unprompted_only_household_things_are_believed():
+    from reachy_robot.eyes import sightings
+
+    found = [{"label": label, "conf": 0.9, "box": [0, 0, 20, 20]} for label in ("king crab", "guzheng", "lamp", "cup", "pitcher plant")]
+    assert [s.label for s in sightings(found, 100, 100)] == ["lamp", "cup"]
+    assert [s.label for s in sightings(found, 100, 100, "plant")] == ["lamp", "cup", "pitcher plant"]  # what is sought gets through
