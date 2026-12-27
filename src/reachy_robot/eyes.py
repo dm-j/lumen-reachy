@@ -20,7 +20,7 @@ from reachy_bridge.eyes import Frame
 from reachy_world.geometry import Camera, PoseHistory
 from reachy_world.memory import PEOPLE, Sighting
 
-from .onboard import LABELS
+from .likeliness import CUT, score
 
 CAMERA_DELAY_S = 0.14  # from a frame being returned back to when it was seen: measured 2026-12-25 (tools/camera_fit.py)
 SLOW_S, RETRY_S = 0.9, 10.0  # a network answer slower than this, or none: use our own for this long, then try again
@@ -60,16 +60,6 @@ class Detector:
         return [p["name"] for p in self._call("/people")["people"]]
 
 
-# The network detector picks from thousands of words and has one for any patch of a room ("king crab" at 0.82). Unprompted, only everyday
-# household things are believed: the 80 the robot's own model knows, and these. Anything else must be searched for or be a custom label.
-HOUSEHOLD = frozenset(LABELS) | frozenset("""
-    armchair, basket, bathtub, blanket, blind, bookshelf, box, bucket, cabinet, calendar, camera, candle, carpet, chest of drawers,
-    christmas tree, coat, coffee cup, coffee machine, coffee table, computer, computer monitor, computer mouse, curtain, cushion, desk,
-    dinning table, dining table, dishwasher, door, drawer, fan, fireplace, flower, fridge, glass, glasses, guitar, hat, headphones, jacket,
-    jar, jug, kettle, lamp, lamp shade, light switch, magazine, mirror, monitor, mug, notebook, paper, pen, phone, piano, picture frame,
-    pillow, plant, plate, printer, radiator, remote control, rug, screen, shelf, shoe, smartphone, sofa, speaker, stairs, stool, table,
-    teapot, television, towel, toy, tray, wallet, washing machine, watch, window, wok""".replace("\n", " ").split(", "))
-HOUSEHOLD = frozenset(w.strip() for w in HOUSEHOLD)
 WHOLE_SCENE = 0.85  # of the picture: a box this big names the place, not a thing in it
 
 
@@ -78,11 +68,13 @@ def sightings(found: Sequence[dict], width: int, height: int, wanted: Optional[s
     for d in found:
         x0, y0, x1, y1 = d["box"]
         name = d.get("name")
-        if not name and not d.get("custom") and d["label"] not in PEOPLE:
-            sought = wanted and (wanted == d["label"] or d["label"].endswith(" " + wanted))
-            if not sought and (d["label"] not in HOUSEHOLD or (x1 - x0) * (y1 - y0) > WHOLE_SCENE * width * height):
+        label, conf = d["label"], float(d["conf"])
+        sought = wanted and (wanted == label or label.endswith(" " + wanted))
+        if not name and not d.get("custom") and not sought and label not in PEOPLE:
+            conf = score(label, conf)
+            if conf < CUT or (x1 - x0) * (y1 - y0) > WHOLE_SCENE * width * height:
                 continue
-        out.append(Sighting("person" if name else d["label"], float(d["conf"]), (x0 / width, y0 / height, x1 / width, y1 / height), name, bool(d.get("custom"))))
+        out.append(Sighting("person" if name else label, conf, (x0 / width, y0 / height, x1 / width, y1 / height), name, bool(d.get("custom"))))
     return out
 
 

@@ -151,9 +151,13 @@ def test_a_picture_goes_without_the_detector():
     assert c.body.poll()[0]["result"] == "ok"
 
 
-def test_unprompted_only_household_things_are_believed():
+def test_an_unlikely_thing_needs_the_detector_to_be_surer():
     from reachy_robot.eyes import sightings
 
-    found = [{"label": label, "conf": 0.9, "box": [0, 0, 20, 20]} for label in ("king crab", "guzheng", "lamp", "cup", "pitcher plant")]
-    assert [s.label for s in sightings(found, 100, 100)] == ["lamp", "cup"]
-    assert [s.label for s in sightings(found, 100, 100, "plant")] == ["lamp", "cup", "pitcher plant"]  # what is sought gets through
+    def see(wanted=None, **labels):
+        found = [{"label": k.replace("_", " "), "conf": v, "box": [0, 0, 20, 20]} for k, v in labels.items()]
+        return {s.label: round(s.confidence, 2) for s in sightings(found, 100, 100, wanted)}
+
+    assert see(mug=0.6, window=0.6, king_crab=0.82, tree_frog=0.9) == {"mug": 0.6, "window": 0.6}
+    assert see(gadget=0.5) == {} and see(gadget=0.95) == {"gadget": 0.57}  # not listed: only when very sure
+    assert see("crab", king_crab=0.5, person=0.4) == {"king crab": 0.5, "person": 0.4}  # what is sought, and people, are not marked down
