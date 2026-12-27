@@ -17,14 +17,19 @@ from reachy_world.geometry import Camera, head_rotation
 
 from .body import HardwareBody
 from .eyes import Detector, Eyes
-from .link import MotorLink, MotorWatch, PoseTrim, check_start, read_present
+from .faces import Faces
+from .link import MotorLink, MotorWatch, NotReady, PoseTrim, check_start, read_present
 from .movelog import MoveLog
+from .onboard import Onboard
 from .session import ears_for
 from .steptest import Deaf
 
 ROOT = Path(__file__).resolve().parents[2]
 LIMITS = ROOT / "limits" / "reachy_mini_wireless.json"
 CLEARANCE = ROOT / "limits" / "reachy_mini_head_body.clr"
+MODELS = ROOT / "models"
+MODEL = MODELS / "yolox_nano.onnx"
+PEOPLE_DIR = ROOT / "data" / "people"  # copied here by the operator's say-so; never in git
 
 
 def head_of(positions) -> object:
@@ -32,7 +37,7 @@ def head_of(positions) -> object:
 
 
 class Rig:
-    def __init__(self, mini, profile, detector_url: str, noise_stop: bool) -> None:
+    def __init__(self, mini, profile, detector_url: str, noise_stop: bool) -> None:  # detector_url "": our own only
         present = read_present(mini)
         check_start(present, profile)
         self.mini = mini
@@ -43,7 +48,15 @@ class Rig:
             print(f"calibrating the noise stop: stay quiet ... threshold {self.ears.calibrate():.1f} dBFS", flush=True)
         else:
             self.ears = Deaf()
-        self.eyes = Eyes(mini.media.get_frame_jpeg, Detector(detector_url), camera)
+        faces = Faces(MODELS, PEOPLE_DIR) if (MODELS / "faces.onnx").exists() and (MODELS / "face_id.onnx").exists() else None
+        own = Onboard(MODEL, faces) if MODEL.exists() else None
+        if own is None and not detector_url:
+            raise NotReady(f"nothing to recognise with: give --detector, or put the model at {MODEL} (tools/fetch_model.py)")
+        print("recognition:", " then ".join(([detector_url] if detector_url else []) + (["on the robot"] if own else [])), flush=True)
+        if own:
+            print(f"faces on the robot: {'no models' if faces is None else f'{len(faces.people)} known'}", flush=True)
+        self.eyes = Eyes(mini.media.get_frame_jpeg, Detector(detector_url, timeout=1.5 if own else 3.0) if detector_url else None, camera,
+                         own=own, pixels=mini.media.get_frame)
         self.body = HardwareBody(self.governor, table, camera, self.eyes, self.ears)
         self.body.library = Library.installed()
         self.governor.step(time.monotonic())  # catch the clock up with whatever took time

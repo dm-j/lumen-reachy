@@ -25,7 +25,7 @@ from .rig import LIMITS, Rig
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="reachy_robot")
-    parser.add_argument("--detector", required=True)
+    parser.add_argument("--detector", default="", help="a network detector, used while it answers; without one, the robot's own only")
     parser.add_argument("--profile", default="fast", choices=("first_run", "padded", "fast"))
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--allow-login", default="")

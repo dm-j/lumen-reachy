@@ -17,7 +17,8 @@ from .geometry import Camera, bearing_to_pixel, pixel_to_bearing
 Box = tuple[float, float, float, float]  # x0, y0, x1, y1, normalised 0..1, y down
 
 _ALIKE = (("chair", "armchair", "office chair", "swivel chair"), ("cup", "mug", "coffee cup"), ("couch", "sofa"),
-          ("monitor", "computer monitor", "screen", "television"), ("table", "desk"), ("phone", "mobile phone", "smartphone"))
+          ("monitor", "computer monitor", "screen", "television", "tv"), ("table", "desk", "dining table"),
+          ("phone", "mobile phone", "smartphone", "cell phone"))
 PEOPLE = ("person", "man", "woman", "boy", "girl", "child")
 _GROUP = {label: group[0] for group in (*_ALIKE, PEOPLE) for label in group}
 EVERYTHING = ("everything", "anything", "all", "things")  # "find everything": whatever there is
@@ -66,6 +67,11 @@ class WorldConfig:
     forget_below: float = 0.05
 
 
+def can_name(labels: Optional[frozenset], label: str) -> bool:
+    """Could a recogniser that knows only `labels` have reported this? None means it knows about anything."""
+    return labels is None or _GROUP.get(label, label) in {_GROUP.get(known, known) for known in labels}
+
+
 def angle_between(az1: float, el1: float, az2: float, el2: float) -> float:
     a1, e1, a2, e2 = map(math.radians, (az1, el1, az2, el2))
     cos = math.sin(e1) * math.sin(e2) + math.cos(e1) * math.cos(e2) * math.cos(a1 - a2)
@@ -106,7 +112,7 @@ class World:
             return e.name == s.name
         return _GROUP.get(e.label, e.label) == _GROUP.get(s.label, s.label)
 
-    def see(self, sightings: Sequence[Sighting], head, now: float, sharp: bool = True) -> list[int]:
+    def see(self, sightings: Sequence[Sighting], head, now: float, sharp: bool = True, can_see: Optional[frozenset] = None) -> list[int]:
         """Take in one frame, with the head pose at its capture. Returns the entry id for each sighting (0: too unsure to remember)."""
         placed = [self._place(head, s) for s in sightings]
         pairs = []
@@ -138,7 +144,7 @@ class World:
                 used.add(e.id)
         if sharp:
             for e in self.entries.values():
-                if e.id not in used and self.expected(e, head):
+                if e.id not in used and can_name(can_see, e.label) and self.expected(e, head):
                     e.misses += 1
                     if e.misses >= self.config.misses_before_doubt:
                         e.belief, e.misses = e.belief * self.config.doubt_factor, 0

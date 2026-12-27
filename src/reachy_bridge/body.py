@@ -15,7 +15,7 @@ from reachy_governor.clearance import Clearance
 from reachy_governor.governor import Governor
 from reachy_governor.search import Search
 from reachy_world.geometry import Camera, bearing_to_pixel, head_rotation
-from reachy_world.memory import PEOPLE, Sighting, World
+from reachy_world.memory import PEOPLE, Sighting, World, can_name
 
 from .express import Library, Player
 from .follow import FRONT, Anchor
@@ -25,6 +25,8 @@ See = Callable[[object, float], Optional[Sequence[Sighting]]]
 FRESH_WAIT_S = 4.0  # for a picture after turning to something
 ANALYSIS_WAIT_S = 1.5  # for the detector to say where the thing is, before the picture goes without that
 PICTURE_STALE_S = 10.0  # an older view is not "what I see now"
+ONLY_OWN = ("only my own recognition was available, which knows common household things and the faces of people I have been given, so this is not proof "
+            "that it is not here: look through the robot yourself (robot:<direction>)")
 HOME_AFTER_S = 3.0  # after looking at something, long enough to see it; then back to the anchor, or to the front
 
 
@@ -44,6 +46,7 @@ class RobotBody:
         self._home_at: Optional[float] = None
         self.anchor: Optional[Anchor] = None  # the person being followed
         self._to_anchor = False  # the running task is a look at the anchor itself: no wait afterwards
+        self._limited: Optional[frozenset] = None  # what the latest recognised picture could have named; None: anything
         self.library: Optional[Library] = None
         self._silent: Optional[str] = None  # the id of a turn whose answer is a picture: no separate report
         self._show: Optional[dict] = None  # a picture owed once the robot has turned
@@ -68,9 +71,10 @@ class RobotBody:
                 if self.anchor:
                     self.anchor.see(value.sightings, value.head, value.captured)
                 if search:
-                    ids = search.observe(value.sightings, value.head, value.captured, value.sharp, value.shot)
+                    ids = search.observe(value.sightings, value.head, value.captured, value.sharp, value.shot, value.can_see)
+                    self._limited = value.can_see
                 else:
-                    ids = self.world.see(value.sightings, value.head, value.captured, value.sharp)
+                    ids = self.world.see(value.sightings, value.head, value.captured, value.sharp, value.can_see)
                 self._keep(value, ids)
                 self._show_frame(value, ids)
             elif search and event == "taken":
@@ -84,6 +88,8 @@ class RobotBody:
                 if kind == "find":
                     report = run.report
                     matches = [{"text": m.description, "az": round(m.az), "el": round(m.el), "seen_now": m.seen_now} for m in report.matches]
+                    if report.status == "not_found" and not can_name(self._limited, what.strip().lower()) and not self._is_person(what):
+                        matches.append({"text": ONLY_OWN, "az": 0, "el": 0, "seen_now": True})
                     if report.status == "found" and not run.find_all and self._follow(what):
                         self._to_anchor, matches[0]["text"] = True, matches[0]["text"] + " (now following them; look at robot:forward to stop)"
                     self._done.append({"t": "find_done", "id": id_, "what": what, "result": report.status, "matches": matches})

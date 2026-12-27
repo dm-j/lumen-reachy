@@ -19,6 +19,7 @@ class Frame:
     sharp: bool = True
     shot: Optional[int] = None  # the picture that was asked for, if it was
     jpeg: Optional[bytes] = None  # kept in memory, for showing what was seen
+    can_see: Optional[frozenset] = None  # the only labels whoever recognised it knows; None: a vocabulary as good as open
 
 
 class InstantEyes:

@@ -3,6 +3,7 @@
 `grab_step()` takes a picture and `detect_step()` recognises one; `run()` does both on their own threads and `poll()` hands the results to the
 control loop. A picture that is asked for (a search) waits until the head is still.
 Frames are sent in search mode (nothing saved, no faces) unless a named person is being looked for and a person is in view.
+The network detector is used while it answers quickly. When it does not, the robot's own recognition (`onboard`) stands in.
 """
 from __future__ import annotations
 
@@ -20,6 +21,8 @@ from reachy_world.geometry import Camera, PoseHistory
 from reachy_world.memory import PEOPLE, Sighting
 
 CAMERA_DELAY_S = 0.14  # from a frame being returned back to when it was seen: measured 2026-12-25 (tools/camera_fit.py)
+SLOW_S, RETRY_S = 0.9, 10.0  # a network answer slower than this, or none: use our own for this long, then try again
+OWN_EVERY_S = 0.35  # our own recognition of pictures nobody asked for: no more often, to leave the processor to the motion
 SMEAR_DEG = 1.5  # the head turning more than this in 50 ms: the picture is not to be trusted for "it is not there"
 STILL_S, STILL_DEG = 0.15, 0.7  # a picture that was asked for waits until the head has moved less than this for this long
 STILL_PATIENCE_S = 1.5  # then it is taken anyway and marked as smeared
@@ -87,9 +90,13 @@ class Eyes:
     """Two jobs on two threads: `grab_step` takes pictures (when one is asked for and the view is still, or now and then by itself), and
     `detect_step` sends them to the detector. The robot moves on as soon as a picture is taken; the answer follows."""
 
-    def __init__(self, grab: Callable[[], Optional[bytes]], detector: Detector, camera: Camera,
-                 clock: Callable[[], float] = time.monotonic, delay_s: float = CAMERA_DELAY_S, fps: float = 4.0) -> None:
+    def __init__(self, grab: Callable[[], Optional[bytes]], detector: Optional[Detector], camera: Camera,
+                 clock: Callable[[], float] = time.monotonic, delay_s: float = CAMERA_DELAY_S, fps: float = 4.0,
+                 own=None, pixels: Optional[Callable] = None) -> None:
         self.grab, self.detector, self.camera, self.clock, self.delay_s, self.every = grab, detector, camera, clock, delay_s, 1.0 / fps
+        self.own, self.pixels = own, pixels
+        self._network_after = 0.0
+        self._own_next = 0.0
         self.poses = PoseHistory()
         self._lock = threading.Lock()
         self._events: list[tuple] = []
@@ -111,7 +118,7 @@ class Eyes:
     def knows(self, what: str) -> bool:
         """Is this a person the detector knows by face? (Known once a person has been in view during a search for them.)"""
         want = what.strip().lower()
-        return any(want == n or want in n.split() for n in self._people)
+        return any(want == n or want in n.split() for n in [*self._people, *(self.own.known() if self.own else [])])
 
     def want(self, what: Optional[str]) -> None:
         self._wanted = what.strip().lower() if what else None
@@ -174,19 +181,53 @@ class Eyes:
                 if self._asked and self._asked[0] == shot:
                     self._asked = None
             self._event("taken", shot)
-        self._pictures.put_nowait((jpeg, head, captured, sharp, shot))  # only this thread adds, so there is room
+        try:
+            pixels = self.pixels() if self.own else None
+        except Exception as e:
+            pixels, self.error = None, str(e)[:200]
+        self._pictures.put_nowait((jpeg, head, captured, sharp, shot, pixels))  # only this thread adds, so there is room
         return True
 
     def detect_step(self, wait: float = 0.0) -> bool:
         """Recognise one waiting picture. Returns whether there was one."""
         try:
-            jpeg, head, captured, sharp, shot = self._pictures.get(timeout=wait) if wait else self._pictures.get_nowait()
+            item = self._pictures.get(timeout=wait) if wait else self._pictures.get_nowait()
+            while self.own and item[4] is None and not self._pictures.empty():
+                item = self._pictures.get_nowait()  # nobody asked for the old one: only the newest is worth the time
         except queue.Empty:
             return False
+        jpeg, head, captured, sharp, shot, pixels = item
         try:
             width, height = jpeg_size(jpeg)
             if abs(width / height - self.camera.width / self.camera.height) > 0.01:
                 raise ValueError(f"the camera frame is {width}x{height}, not the shape the lens model is for")
+            found, can_see = self._by_network(jpeg), None
+            if found is None:
+                if not self.own or pixels is None:
+                    raise ValueError(self.error or "nothing to recognise with")
+                if shot is None and self.clock() < self._own_next:
+                    return True
+                self._own_next = self.clock() + OWN_EVERY_S
+                found = self.own.detect(pixels, head, self.clock(), shot is not None)
+                if found is None:
+                    return True  # that was the faces' turn
+                can_see, (height, width) = self.own.labels, pixels.shape[:2]
+        except Exception as e:
+            self.failures += 1
+            self.error = str(e)[:200]
+            if shot is not None:
+                self._event("lost", shot)
+            return True
+        self.frames += 1
+        self._event("frame", Frame(sightings(found, width, height), head, captured, sharp, shot, jpeg, can_see))
+        return True
+
+    def _by_network(self, jpeg: bytes) -> Optional[list[dict]]:
+        """The network detector's answer, or None if there is none to be had just now and our own must do."""
+        if self.detector is None or self.own and self.clock() < self._network_after:
+            return None
+        began = self.clock()
+        try:
             found = self.detector.detect(jpeg, keep=False)
             if self._wanted and any(d["label"] == "person" for d in found):
                 if not self._people:
@@ -194,14 +235,14 @@ class Eyes:
                 if any(self._wanted == n or self._wanted in n.split() for n in self._people):
                     found = self.detector.detect(jpeg, keep=True)  # names need a kept picture
         except Exception as e:  # the network or the detector
-            self.failures += 1
+            if not self.own:
+                raise
             self.error = str(e)[:200]
-            if shot is not None:
-                self._event("lost", shot)
-            return True
-        self.frames += 1
-        self._event("frame", Frame(sightings(found, width, height), head, captured, sharp, shot, jpeg))
-        return True
+            self._network_after = self.clock() + RETRY_S
+            return None
+        if self.clock() - began > SLOW_S:
+            self._network_after = self.clock() + RETRY_S
+        return found
 
     def run(self, running: threading.Event) -> None:
         def recognise() -> None:

@@ -103,9 +103,10 @@ class Search:
     def lost(self, shot: int) -> None:
         self._unanswered.pop(shot, None)
 
-    def observe(self, sightings: Sequence[Sighting], head, captured: float, sharp: bool = True, shot: Optional[int] = None) -> list[int]:
+    def observe(self, sightings: Sequence[Sighting], head, captured: float, sharp: bool = True, shot: Optional[int] = None,
+                can_see: Optional[frozenset] = None) -> list[int]:
         self._unanswered.pop(shot, None)
-        ids = self.world.see(sightings, head, captured, sharp)
+        ids = self.world.see(sightings, head, captured, sharp, can_see)
         wanted = {e.id for e in self.world.find(self.what, captured)}
         for eid in set(ids) & wanted:
             self._hits[eid] = self._hits.get(eid, 0) + 1
