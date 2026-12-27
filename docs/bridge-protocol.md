@@ -169,3 +169,9 @@ Following is by place, not by face: the person nearest the last bearing, within 
 ## Pictures on request
 
 `picture` (`what`, or `az` and `el`, all optional) is how the agent sees. With a thing or a direction the robot first turns there (a person becomes the anchor, as with `point`), then answers `picture` with the first sharp frame taken after arriving: `data` (base64 JPEG, as taken) and `text`, which gives the thing's box as fractions, or says it was not recognised there now. With neither, the latest view (no older than 10 s). If the robot is stopped it does not move and answers from the frame the thing was last seen in. One answer per request. Pictures do not depend on the detector: if it has not answered 1.5 s after arriving, the picture goes without saying where the thing is in it.
+
+## Resting
+
+`rest {id}` (a movement intent): the head is straightened, turned forward and bowed, the antennas folded back, and the camera stops taking
+pictures; the held pictures are dropped. Answered by `rest_done {id, result}` with `done`, `out_of_reach`, `stopped` or `superseded`.
+The next `find`, `point`, `picture` or `expression` first raises the head, then does what was asked. Motors stay on.

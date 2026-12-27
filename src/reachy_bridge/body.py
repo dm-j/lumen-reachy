@@ -19,6 +19,7 @@ from reachy_world.memory import PEOPLE, Sighting, World, can_name
 
 from .express import Library, Player
 from .follow import FRONT, Anchor
+from .rest import UPRIGHT, Posture, asleep
 from .eyes import InstantEyes
 
 See = Callable[[object, float], Optional[Sequence[Sighting]]]
@@ -48,6 +49,9 @@ class RobotBody:
         self._to_anchor = False  # the running task is a look at the anchor itself: no wait afterwards
         self._limited: Optional[frozenset] = None  # what the latest recognised picture could have named; None: anything
         self.library: Optional[Library] = None
+        self._woke = False
+        self.resting = False  # head down, camera not looking; the next thing asked of it wakes it
+        self._then: Optional[tuple] = None  # (kind, id, what, call): what it is waking up for
         self._silent: Optional[str] = None  # the id of a turn whose answer is a picture: no separate report
         self._show: Optional[dict] = None  # a picture owed once the robot has turned
         self._view: Optional[tuple[bytes, float]] = None  # the latest picture, and when it was taken
@@ -64,6 +68,8 @@ class RobotBody:
         self.now = now
         search = self._task[3] if self._task and self._task[0] == "find" else None
         for event, value in self.sight.poll(self.head(), now):
+            if self.resting and event in ("raw", "frame"):
+                continue  # eyes closed: one already on its way is dropped
             if event == "raw":
                 self._raw_frame(value)
                 continue
@@ -93,13 +99,21 @@ class RobotBody:
                     if report.status == "found" and not run.find_all and self._follow(what):
                         self._to_anchor, matches[0]["text"] = True, matches[0]["text"] + " (now following them; look at robot:forward to stop)"
                     self._done.append({"t": "find_done", "id": id_, "what": what, "result": report.status, "matches": matches})
+                elif kind == "rest":
+                    self._done.append({"t": "rest_done", "id": id_, "result": status})
                 elif kind == "point":
                     if self._show and self._show["id"] == id_:  # answered with a picture instead
                         self._show.update(arrived=now, text=f"turned to {what}: {status}")
                     else:
                         self._done.append({"t": "point_done", "id": id_, "result": status, "text": what})
                 self._task = None
-                if self.anchor and (kind == "express" or self._to_anchor):
+                if kind == "wake":
+                    then, self._then = self._then, None
+                    self._woke = then[0] == "picture"
+                    then[3]()
+                if kind in ("rest", "wake"):
+                    pass
+                elif self.anchor and (kind == "express" or self._to_anchor):
                     self._home_at = None  # straight on to the anchor: this was not a glance elsewhere
                 elif status != "stopped" and kind != "express":  # an expression returns to where it began by itself
                     self._home_at = now + HOME_AFTER_S
@@ -116,7 +130,7 @@ class RobotBody:
         else:
             self._go_home(now)
         search = self._task[3] if self._task and self._task[0] == "find" else None
-        self.sight.look_around(search is None and not self.performing)  # a search takes its own pictures, when the view is still
+        self.sight.look_around(search is None and not self.performing and not self.resting)  # a search takes its own pictures, when the view is still
         if search and search.request is not None and search.request != self._asked:
             self._asked = search.request
             self.sight.shoot(search.request)
@@ -163,8 +177,15 @@ class RobotBody:
 
     def picture(self, id_: str, what: Optional[str], az: Optional[float] = None, el: Optional[float] = None) -> None:
         """Show what the robot sees. Asked about a thing or a direction, it turns there first and sends a picture taken once it has."""
+        woke, self._woke = self._woke, False
+        if self.resting and not self.governor.tripped:
+            self._wake("picture", id_, what or "", lambda: self.picture(id_, what, az, el))
+            return
         self._end_show("superseded by a newer request")
         if what is None and az is None:
+            if woke:  # there is no picture yet: the next one is the answer
+                self._show = {"id": id_, "entry": None, "arrived": self.now, "text": "what I can see now"}
+                return
             if self._view and self.now - self._view[1] <= PICTURE_STALE_S:
                 self._send_picture(id_, "what I can see now", self._view[0])
             else:
@@ -286,14 +307,39 @@ class RobotBody:
         if not self._task:
             return
         kind, id_, what, _ = self._task
-        if kind == "find":
+        if kind == "wake":  # what it was waking up for is what gets the answer
+            kind, id_, what, _ = self._then
+            self._then = None
+            if kind == "picture":
+                self._done.append({"t": "picture", "id": id_, "result": "failed", "text": result})
+        if kind == "rest":
+            self._done.append({"t": "rest_done", "id": id_, "result": result})
+        elif kind == "find":
             self._done.append({"t": "find_done", "id": id_, "what": what, "result": result, "matches": []})
         elif kind == "point" and id_ != self._silent:
             self._done.append({"t": "point_done", "id": id_, "result": result, "text": what})
         self._task = None
 
     # -- intents ----------------------------------------------------------------------------------------------------------------------------
+    def rest(self, id_: str) -> None:
+        """Head down, antennas back, and stop looking. The pictures held are dropped: eyes closed."""
+        self._end("superseded")
+        self._end_show("superseded")
+        self.anchor, self._home_at, self._view = None, None, None
+        self.resting = True
+        self._task = ("rest", id_, "", Posture(self.governor, asleep(self.table, self.governor)))
+
+    def _wake(self, kind: str, id_: str, what: str, call) -> None:
+        """Rise first, then do what was asked."""
+        self._end("superseded")
+        self.resting = False
+        self._then = (kind, id_, what, call)
+        self._task = ("wake", id_, what, Posture(self.governor, dict(UPRIGHT)))
+
     def find(self, id_: str, what: str, find_all: bool) -> None:
+        if self.resting and not self.governor.tripped:
+            self._wake("find", id_, what, lambda: self.find(id_, what, find_all))
+            return
         self._end("superseded")
         self._asked = None
         search = Search(self.governor, self.table, self.camera, self.world, what, self.now, find_all)
@@ -301,6 +347,9 @@ class RobotBody:
         self._task = ("find", id_, what, search)
 
     def point(self, id_: str, what: Optional[str], az: Optional[float], el: Optional[float]) -> None:
+        if self.resting and not self.governor.tripped:
+            self._wake("point", id_, what or "", lambda: self.point(id_, what, az, el))
+            return
         self._end("superseded")
         text = what or f"{az:.0f} across, {el:.0f} up"
         front = what.strip().lower() in FRONT if what is not None else az == 0 and el == 0
@@ -350,6 +399,9 @@ class RobotBody:
         recording = self.library.load(name) if self.library else None
         if recording is None or self.governor.tripped:
             return False
+        if self.resting:
+            self._wake("express", "", name, lambda: self.expression(name))
+            return True
         self._end("superseded")
         player = Player(self.governor, recording)
         self._task = ("express", "", name, player)
@@ -367,8 +419,8 @@ class RobotBody:
     def status(self) -> dict:
         g = self.governor
         busy = self._task[0] if self._task else None
-        return {"mode": "tripped" if g.tripped else (busy or ("following" if self.anchor else "idle")), "guard_events": g.guard_events, "rejected": g.rejected,
+        return {"mode": "tripped" if g.tripped else (busy or ("resting" if self.resting else "following" if self.anchor else "idle")), "guard_events": g.guard_events, "rejected": g.rejected,
                 "noise_stop": "absent", "remembered": len(self.world.entries)}
 
     def caps(self) -> dict:
-        return {"voices": [], "expressions": self.library.offered if self.library else [], "audio": [], "signals": [], "max_frame_px": 0, "intents": ["say", "find", "point", "stop", "labels", "picture"]}
+        return {"voices": [], "expressions": self.library.offered if self.library else [], "audio": [], "signals": [], "max_frame_px": 0, "intents": ["say", "find", "point", "stop", "labels", "picture", "rest"]}

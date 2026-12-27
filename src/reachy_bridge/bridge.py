@@ -17,7 +17,7 @@ MAX_ID = 32
 MAX_SAY = 1000
 MAX_FRAME_PX = 1024
 
-MOTION = {"look", "expression", "attend", "find", "point"}
+MOTION = {"look", "expression", "attend", "find", "point", "rest"}
 MAX_WHAT = 64
 NEEDS_ID = {"attend", "say", "look", "find", "point", "expression", "get_frame", "watch", "stop", "reset", "get_status", "set_mute", "labels", "picture"}
 KNOWN = NEEDS_ID | {"hello", "ping", "pong"}
@@ -242,6 +242,9 @@ class Bridge:
             if isinstance(r, str):
                 return [{"t": "look_done", "id": id_, "result": r, "frame": None}]
             return []                              # accepted; look_done follows from the body when the head has settled
+        if t == "rest":
+            b.rest(id_)
+            return []
         if t == "find":
             what = m.get("what")
             if not isinstance(what, str) or not what.strip() or len(what) > MAX_WHAT:
