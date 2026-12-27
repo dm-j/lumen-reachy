@@ -124,3 +124,28 @@ def test_rooms_and_whole_scene_boxes_are_not_things():
     found = [{"label": "bank vault", "conf": 0.9, "box": [0, 0, 50, 50]}, {"label": "wallpaper", "conf": 0.9, "box": [0, 0, 100, 100]},
              {"label": "person", "conf": 0.9, "box": [0, 0, 100, 100]}, {"label": "jacuzzi", "conf": 0.9, "box": [0, 0, 50, 50], "custom": True}]
     assert [s.label for s in sightings(found, 100, 100)] == ["person", "jacuzzi"]
+
+
+def test_a_picture_goes_without_the_detector():
+    from reachy_bridge.eyes import Frame
+
+    c = Camera_()
+
+    class Blind:
+        def __init__(self):
+            self.now = 0.0
+
+        def poll(self, head, now):
+            return [("raw", Frame((), head, now, True, None, b"raw"))]
+
+        def look_around(self, on):
+            pass
+
+    c.body.sight = Blind()
+    c.body.picture("v", None)
+    assert c.run(0.1)[0]["result"] == "failed"  # asked before any frame came
+    c.body.picture("p", "cup")
+    [got] = c.run(5)
+    assert got["result"] == "ok" and base64.b64decode(got["data"]) == b"raw" and "Recognition has not answered" in got["text"]
+    c.body.picture("q", None)
+    assert c.body.poll()[0]["result"] == "ok"

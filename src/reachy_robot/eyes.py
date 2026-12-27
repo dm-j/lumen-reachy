@@ -165,6 +165,7 @@ class Eyes:
             if head is None:
                 return False  # the pose then is not known: the picture cannot be placed
             sharp = not self._moving(captured, 0.05, SMEAR_DEG)
+        self._event("raw", Frame((), head, captured, sharp, None, jpeg))  # seeing does not wait for recognising
         if self._pictures.full():
             return False  # the detector is behind: leave the request standing
         shot = asked[0] if asked else None

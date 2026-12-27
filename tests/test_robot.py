@@ -191,7 +191,7 @@ def test_a_picture_that_was_asked_for_waits_until_the_head_is_still():
     for i in range(100, 130):
         t[0] = i * 0.01
         eyes.moved_to(t[0], head_rotation(29.7))
-    assert eyes.grab_step() is True and eyes.poll(None, 0) == [("taken", 7)]
+    assert eyes.grab_step() is True and [e for e in eyes.poll(None, 0) if e[0] != "raw"] == [("taken", 7)]
     eyes.detect_step()
     [(event, frame)] = eyes.poll(None, 0)
     assert event == "frame" and frame.shot == 7 and frame.sharp

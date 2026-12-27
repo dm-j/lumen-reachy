@@ -23,6 +23,7 @@ from .eyes import InstantEyes
 
 See = Callable[[object, float], Optional[Sequence[Sighting]]]
 FRESH_WAIT_S = 4.0  # for a picture after turning to something
+ANALYSIS_WAIT_S = 1.5  # for the detector to say where the thing is, before the picture goes without that
 PICTURE_STALE_S = 10.0  # an older view is not "what I see now"
 HOME_AFTER_S = 3.0  # after looking at something, long enough to see it; then back to the anchor, or to the front
 
@@ -60,6 +61,9 @@ class RobotBody:
         self.now = now
         search = self._task[3] if self._task and self._task[0] == "find" else None
         for event, value in self.sight.poll(self.head(), now):
+            if event == "raw":
+                self._raw_frame(value)
+                continue
             if event == "frame":
                 if self.anchor:
                     self.anchor.see(value.sightings, value.head, value.captured)
@@ -94,7 +98,9 @@ class RobotBody:
                 elif status != "stopped" and kind != "express":  # an expression returns to where it began by itself
                     self._home_at = now + HOME_AFTER_S
         if self._show and self._show["arrived"] is not None:
-            if now - self._show["arrived"] > FRESH_WAIT_S:
+            if self._show.get("raw") and now - self._show["arrived"] > ANALYSIS_WAIT_S:
+                self._show_unrecognised()
+            elif now - self._show["arrived"] > FRESH_WAIT_S:
                 show, self._show = self._show, None
                 self._show_remembered(show["id"], show["entry"], "no new picture came")
             elif self._home_at is not None:
@@ -118,13 +124,36 @@ class RobotBody:
         """Hold on to the pictures, in memory only, for as long as what is in them is remembered."""
         if frame.jpeg is None:
             return
-        self._view = (frame.jpeg, frame.captured)
+        self._newest(frame)
         for eid, s in zip(ids, frame.sightings):
             if eid:
                 self._seen_in[eid] = (frame.jpeg, s.box, frame.captured)
         known = self.world.entries.keys() | {e.id for e in self.world.gone.values()}
         for eid in [eid for eid in self._seen_in if eid not in known]:
             del self._seen_in[eid]
+
+    def _newest(self, frame) -> None:
+        if not self._view or frame.captured >= self._view[1]:
+            self._view = (frame.jpeg, frame.captured)
+
+    def _raw_frame(self, frame) -> None:
+        """A picture not yet recognised: enough to show, though not to say what is in it."""
+        self._newest(frame)
+        show = self._show
+        if show and show["arrived"] is not None and frame.sharp and frame.captured >= show["arrived"]:
+            show["raw"] = frame
+
+    def _show_unrecognised(self) -> None:
+        show, self._show = self._show, None
+        text, entry, frame = show["text"], show["entry"], show["raw"]
+        if entry is not None:
+            text += ". Recognition has not answered, so I cannot point it out"
+            at = bearing_to_pixel(self.camera, frame.head, entry.az, entry.el, self.camera.max_radius())
+            if at:
+                text += f"; where it was is around {at[0] / self.camera.width:.2f},{at[1] / self.camera.height:.2f} of this picture"
+        self._send_picture(show["id"], text, frame.jpeg)
+        if not self.anchor:
+            self._home_at = self.now + HOME_AFTER_S
 
     def picture(self, id_: str, what: Optional[str], az: Optional[float] = None, el: Optional[float] = None) -> None:
         """Show what the robot sees. Asked about a thing or a direction, it turns there first and sends a picture taken once it has."""
