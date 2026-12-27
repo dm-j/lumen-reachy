@@ -19,7 +19,7 @@ from reachy_world.memory import PEOPLE, Sighting, World, can_name
 
 from .express import Library, Player
 from .follow import FRONT, Anchor
-from .rest import UPRIGHT, Posture, asleep
+from .rest import WAKE_UP, Posture, asleep
 from .eyes import InstantEyes
 
 See = Callable[[object, float], Optional[Sequence[Sighting]]]
@@ -339,11 +339,11 @@ class RobotBody:
         self._task = ("rest", id_, "", Posture(self.governor, asleep(self.table, self.governor)))
 
     def _wake(self, kind: str, id_: str, what: str, call) -> None:
-        """Rise first, then do what was asked."""
+        """Wake up first (Pollen's move), then do what was asked."""
         self._end("superseded")
         self.resting = False
         self._then = (kind, id_, what, call)
-        self._task = ("wake", id_, what, Posture(self.governor, dict(UPRIGHT)))
+        self._task = ("wake", id_, what, Posture(self.governor, *WAKE_UP))
 
     def find(self, id_: str, what: str, find_all: bool) -> None:
         self._commanded = self.now

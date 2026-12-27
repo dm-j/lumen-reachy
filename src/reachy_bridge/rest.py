@@ -25,6 +25,12 @@ def asleep(table: Clearance, governor: Governor) -> dict[str, float]:
     return {**UPRIGHT, "head_pitch": math.radians(pitch), "antenna_left": back("antenna_left"), "antenna_right": -back("antenna_right")}
 
 
+# Pollen's wake-up move (reachy_mini `wake_up`): up to neutral with the antennas 10 degrees out, a 20 degree tilt of the head, and back.
+# Theirs is quicker and makes a sound; ours goes at the governor's speeds and is silent (sound effects are off).
+AWAKE = {**UPRIGHT, "antenna_left": math.radians(10.0), "antenna_right": math.radians(-10.0)}
+WAKE_UP = (AWAKE, {**AWAKE, "head_roll": math.radians(20.0)}, AWAKE)
+
+
 class Posture:
     """Call `update(now)` until it returns something other than "moving": "done", "out_of_reach" or "stopped".
 
@@ -32,11 +38,12 @@ class Posture:
     together can cut too close.
     """
 
-    def __init__(self, governor: Governor, goal: dict[str, float]) -> None:
+    def __init__(self, governor: Governor, goal: dict[str, float], *after: dict[str, float]) -> None:
         here = governor.positions
         level = {**goal, "head_pitch": 0.0, "head_roll": 0.0, "head_yaw": here["head_yaw"], "body_yaw": here["body_yaw"]}
         turning = any(abs(here[n] - goal[n]) > math.radians(3.0) for n in ("head_yaw", "body_yaw"))
         self.governor, self._way, self.done = governor, [level, {**goal, "head_pitch": 0.0}, goal] if turning else [goal], None
+        self._way += after
         self._since = None
 
     def update(self, now: float) -> str:

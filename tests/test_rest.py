@@ -31,7 +31,7 @@ def test_the_next_thing_asked_wakes_it():
     c.body.point("p", None, 30.0, 0.0)
     [done] = c.run(6)
     assert done["t"] == "point_done" and done["id"] == "p"
-    assert abs(at(c, "antenna_left")) < 1.5 and abs(at(c, "head_pitch")) < 3 and not c.body.resting
+    assert abs(at(c, "antenna_left") - 10) < 1.5 and abs(at(c, "head_pitch")) < 3 and not c.body.resting
 
     c, _ = rested()
     c.body.picture("q", None)
@@ -70,3 +70,13 @@ def test_ten_minutes_with_nothing_asked_and_it_rests_by_itself_without_saying():
     assert c.run(1) == [] and not c.body.resting
     c.now += 60
     assert c.run(8) == [] and c.body.resting and at(c, "head_pitch") > 15
+
+
+def test_waking_tilts_the_head_and_comes_back():
+    c, _ = rested()
+    c.body.point("p", None, 30.0, 0.0)
+    rolls = []
+    for _ in range(60):
+        c.run(0.1)
+        rolls.append(at(c, "head_roll"))
+    assert max(rolls) > 18 and abs(rolls[-1]) < 1
